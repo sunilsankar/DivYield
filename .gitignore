@@ -4,8 +4,6 @@ frontend/node_modules/
 mobile/node_modules/
 .venv
 .venv/
-backend/.venv
-backend/.venv/
 env/
 venv/
 
@@ -28,7 +26,6 @@ __pycache__/
 *.py[cod]
 *$py.class
 .pytest_cache/
-backend/.pytest_cache/
 coverage/
 .coverage
 htmlcov/

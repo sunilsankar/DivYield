@@ -22,9 +22,7 @@ pub async fn factory_reset(
         .map_err(|err| ApiError::http(500, format!("Failed to reset system: {err}")))?;
 
     if clear_credentials {
-        // shortcut: only the encrypted store is removed here; the OS keychain
-        // entries are cleared once the keyring support lands.
-        let _ = std::fs::remove_file(crate::config::data_dir().join(".secrets.enc"));
+        crate::secrets::delete_trading212_credentials();
     }
 
     let message = if clear_credentials {
