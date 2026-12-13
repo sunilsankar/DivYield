@@ -229,6 +229,12 @@ jobs:
     permissions:
       contents: write
     steps:
+      - name: Remove the previous release for this tag
+        # Lets a re-pushed tag replace its release instead of failing.
+        run: gh release delete "${{ github.ref_name }}" --yes || true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
       - name: Download Release Assets
         uses: actions/download-artifact@v4
         with:
