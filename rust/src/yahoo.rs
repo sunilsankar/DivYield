@@ -2,7 +2,7 @@
 //!
 //! Uses the public chart + search JSON endpoints. No crumb/cookie handshake and
 //! no browser impersonation: requests carry an honest DivYield user agent and
-//! are paced by a global rate limiter (3 calls/sec) with exponential backoff.
+//! are paced by a global rate limiter with exponential backoff.
 
 use std::time::Duration;
 
@@ -14,6 +14,8 @@ use tokio::time::Instant;
 const USER_AGENT: &str = "DivYield/0.9.0-alpha2";
 const CHART_URL: &str = "https://query1.finance.yahoo.com/v8/finance/chart";
 const SEARCH_URL: &str = "https://query1.finance.yahoo.com/v1/finance/search";
+/// Minimum gap between two requests (~6 calls/sec).
+const RATE_INTERVAL_MS: u64 = 167;
 
 pub struct ChartInfo {
     pub price: f64,
@@ -54,7 +56,7 @@ impl YahooClient {
         }
     }
 
-    /// Pace requests to 3 calls/sec and honour a pending 429 backoff.
+    /// Pace requests and honour a pending 429 backoff.
     async fn acquire(&self) {
         let mut state = self.state.lock().await;
         let now = Instant::now();
@@ -68,7 +70,7 @@ impl YahooClient {
         let now = Instant::now();
         if let Some(last) = state.last_call {
             let elapsed = now.duration_since(last);
-            let interval = Duration::from_millis(334);
+            let interval = Duration::from_millis(RATE_INTERVAL_MS);
             if elapsed < interval {
                 tokio::time::sleep(interval - elapsed).await;
             }

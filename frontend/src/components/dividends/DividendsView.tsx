@@ -13,6 +13,7 @@ import { StockLogo } from "../ui/StockLogo";
 
 interface DividendsViewProps {
   receivedDividends: ApiDividendItem[];
+  expectedDividends?: ApiDividendItem[];
   monthlyChartData: MonthlyDividend[];
   totalAnnualExpected?: number;
   onOpenCalendar?: () => void;
@@ -20,8 +21,11 @@ interface DividendsViewProps {
   isSyncing?: boolean;
 }
 
+type StatusFilter = "ALL" | "RECEIVED" | "EXPECTED";
+
 export const DividendsView: React.FC<DividendsViewProps> = ({
   receivedDividends,
+  expectedDividends = [],
   monthlyChartData,
   totalAnnualExpected = 0,
   onOpenCalendar,
@@ -30,6 +34,7 @@ export const DividendsView: React.FC<DividendsViewProps> = ({
 }) => {
   const [search, setSearch] = useState("");
   const [yearFilter, setYearFilter] = useState<string>("ALL");
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("ALL");
 
   // Calculate totals
   const totalReceived = useMemo(
@@ -37,34 +42,44 @@ export const DividendsView: React.FC<DividendsViewProps> = ({
     [receivedDividends]
   );
 
+  // Received payouts and projected payouts in one list
+  const allDividends = useMemo(
+    () => [
+      ...receivedDividends.map((d) => ({ ...d, displayStatus: "RECEIVED" as const })),
+      ...expectedDividends.map((d) => ({ ...d, displayStatus: "EXPECTED" as const })),
+    ],
+    [receivedDividends, expectedDividends]
+  );
+
   const availableYears = useMemo(() => {
     const years = new Set<string>();
-    receivedDividends.forEach((d) => {
+    allDividends.forEach((d) => {
       const dateStr = d.payment_date || d.ex_dividend_date;
       if (dateStr && dateStr.length >= 4) {
         years.add(dateStr.slice(0, 4));
       }
     });
     return Array.from(years).sort().reverse();
-  }, [receivedDividends]);
+  }, [allDividends]);
 
   // Filter dividends
   const filteredDividends = useMemo(() => {
-    return receivedDividends
+    return allDividends
       .filter((d) => {
         const matchesSearch =
           d.ticker.toLowerCase().includes(search.toLowerCase()) ||
           (d.company_name && d.company_name.toLowerCase().includes(search.toLowerCase()));
         const dateStr = d.payment_date || d.ex_dividend_date || "";
         const matchesYear = yearFilter === "ALL" || dateStr.startsWith(yearFilter);
-        return matchesSearch && matchesYear;
+        const matchesStatus = statusFilter === "ALL" || d.displayStatus === statusFilter;
+        return matchesSearch && matchesYear && matchesStatus;
       })
       .sort((a, b) => {
         const dateA = a.payment_date || a.ex_dividend_date || "";
         const dateB = b.payment_date || b.ex_dividend_date || "";
         return dateB.localeCompare(dateA);
       });
-  }, [receivedDividends, search, yearFilter]);
+  }, [allDividends, search, yearFilter, statusFilter]);
 
   const filteredTotal = useMemo(
     () => filteredDividends.reduce((sum, d) => sum + d.amount, 0),
@@ -150,7 +165,7 @@ export const DividendsView: React.FC<DividendsViewProps> = ({
               {formatCurrency(filteredTotal)}
             </span>
             <span className="text-xs text-slate-500 mt-1 block">
-              {filteredDividends.length} of {receivedDividends.length} events
+              {filteredDividends.length} of {allDividends.length} events
             </span>
           </div>
         </div>
@@ -192,13 +207,30 @@ export const DividendsView: React.FC<DividendsViewProps> = ({
               onChange={(e) => setYearFilter(e.target.value)}
               className="px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500"
             >
-              <option value="ALL">All Years ({receivedDividends.length})</option>
+              <option value="ALL">All Years ({allDividends.length})</option>
               {availableYears.map((yr) => (
                 <option key={yr} value={yr}>
                   {yr}
                 </option>
               ))}
             </select>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-medium text-slate-500">Status:</span>
+            {(["ALL", "RECEIVED", "EXPECTED"] as StatusFilter[]).map((st) => (
+              <button
+                key={st}
+                onClick={() => setStatusFilter(st)}
+                className={`px-2.5 py-1 text-xs font-semibold rounded-lg transition-all ${
+                  statusFilter === st
+                    ? "bg-slate-900 text-white shadow-sm"
+                    : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                }`}
+              >
+                {st}
+              </button>
+            ))}
           </div>
         </div>
 
@@ -217,11 +249,13 @@ export const DividendsView: React.FC<DividendsViewProps> = ({
               {filteredDividends.length === 0 ? (
                 <tr>
                   <td colSpan={5} className="py-12 text-center text-xs text-slate-500">
-                    No received dividends match your filters.
+                    No dividends match your filters.
                   </td>
                 </tr>
               ) : (
-                filteredDividends.map((div, idx) => (
+                filteredDividends.map((div, idx) => {
+                  const isReceived = div.displayStatus === "RECEIVED";
+                  return (
                   <tr key={div.id || idx} className="hover:bg-slate-50/70 transition-colors">
                     <td className="py-3 pl-1 font-medium text-slate-700">
                       {div.payment_date || div.ex_dividend_date || "—"}
@@ -238,17 +272,29 @@ export const DividendsView: React.FC<DividendsViewProps> = ({
                       </div>
                     </td>
                     <td className="py-3 text-slate-600">Ordinary Dividend</td>
-                    <td className="py-3 text-right font-bold text-emerald-600 font-mono text-sm">
+                    <td
+                      className={`py-3 text-right font-bold font-mono text-sm ${
+                        isReceived ? "text-emerald-600" : "text-indigo-600"
+                      }`}
+                    >
                       +{formatCurrency(div.amount, div.currency)}
                     </td>
                     <td className="py-3 text-right pr-1">
-                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200/60">
-                        <CheckCircle2 className="w-3 h-3" />
-                        Received
-                      </span>
+                      {isReceived ? (
+                        <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200/60">
+                          <CheckCircle2 className="w-3 h-3" />
+                          Received
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-700 bg-indigo-50 px-2.5 py-0.5 rounded-full border border-indigo-200/60">
+                          <ArrowUpRight className="w-3 h-3" />
+                          Expected
+                        </span>
+                      )}
                     </td>
                   </tr>
-                ))
+                  );
+                })
               )}
             </tbody>
           </table>

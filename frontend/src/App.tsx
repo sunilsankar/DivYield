@@ -784,6 +784,7 @@ export function App() {
           {currentTab === "dividends" && (
             <DividendsView
               receivedDividends={liveDividends}
+              expectedDividends={liveExpected}
               monthlyChartData={monthlyDividends}
               totalAnnualExpected={forwardAnnualDividend > 0 ? forwardAnnualDividend : trailing12Months}
               onOpenCalendar={() => setCurrentTab("calendar")}

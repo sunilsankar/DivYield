@@ -3,6 +3,8 @@
 //! Enriches holdings with sector, industry, dividend yield and projects the
 //! upcoming expected dividends for the next 12 months.
 
+use std::sync::Arc;
+
 use chrono::{Duration, NaiveDate, Utc};
 use rusqlite::params;
 
@@ -13,6 +15,26 @@ use crate::yahoo::YahooClient;
 pub struct EnrichmentResult {
     pub enriched_count: usize,
     pub projected_events: usize,
+}
+
+struct Holding {
+    ticker: String,
+    external_id: String,
+    quantity: f64,
+    fx_rate: f64,
+    current_price: f64,
+    sector: Option<String>,
+    industry: Option<String>,
+}
+
+struct Enriched {
+    ticker: String,
+    sector: Option<String>,
+    industry: Option<String>,
+    dividend_yield: f64,
+    annual_dividend: f64,
+    payout_frequency: Option<String>,
+    projected: Vec<(String, f64)>,
 }
 
 /// Resolve a Trading 212 ticker to its exact Yahoo Finance ticker.
@@ -100,14 +122,6 @@ pub async fn enrich_portfolio(
     pool: &DbPool,
     progress: &mut (dyn FnMut(usize, usize, &str) + Send),
 ) -> EnrichmentResult {
-    struct Holding {
-        ticker: String,
-        external_id: String,
-        quantity: f64,
-        fx_rate: f64,
-        current_price: f64,
-    }
-
     let mut holdings: Vec<Holding> = Vec::new();
     {
         let conn = match pool.get() {
@@ -115,7 +129,7 @@ pub async fn enrich_portfolio(
             Err(_) => return EnrichmentResult { enriched_count: 0, projected_events: 0 },
         };
         let mut stmt = match conn.prepare(
-            "SELECT ticker, external_id, quantity, fx_rate, current_price
+            "SELECT ticker, external_id, quantity, fx_rate, current_price, sector, industry
              FROM holdings WHERE quantity > 0 ORDER BY market_value DESC;",
         ) {
             Ok(s) => s,
@@ -128,6 +142,8 @@ pub async fn enrich_portfolio(
                 quantity: r.get::<_, Option<f64>>(2)?.unwrap_or(0.0),
                 fx_rate: r.get::<_, Option<f64>>(3)?.unwrap_or(1.0),
                 current_price: r.get::<_, Option<f64>>(4)?.unwrap_or(0.0),
+                sector: r.get::<_, Option<String>>(5)?,
+                industry: r.get::<_, Option<String>>(6)?,
             })
         });
         if let Ok(rows) = rows {
@@ -174,137 +190,35 @@ pub async fn enrich_portfolio(
     let total = items.len();
     progress(1, total, &format!("Connecting to Yahoo Finance for {total} holdings..."));
 
-    let client = YahooClient::new();
+    let client = Arc::new(YahooClient::new());
     let today = Utc::now().date_naive();
 
-    struct Enriched {
-        ticker: String,
-        sector: Option<String>,
-        industry: Option<String>,
-        dividend_yield: f64,
-        annual_dividend: f64,
-        payout_frequency: Option<String>,
-        projected: Vec<(String, f64)>,
+    // Fetch every holding in parallel; the client paces all requests through
+    // one shared limiter, so this only overlaps the network latency.
+    const WORKERS: usize = 8;
+    let mut chunks: Vec<Vec<(Holding, String)>> = (0..WORKERS).map(|_| Vec::new()).collect();
+    for (index, item) in items.into_iter().enumerate() {
+        chunks[index % WORKERS].push(item);
     }
-
-    let mut results: Vec<Enriched> = Vec::new();
-    for (holding, symbol) in &items {
-        let mut result = Enriched {
-            ticker: holding.ticker.clone(),
-            sector: None,
-            industry: None,
-            dividend_yield: 0.0,
-            annual_dividend: 0.0,
-            payout_frequency: None,
-            projected: Vec::new(),
-        };
-
-        let chart = client.chart(symbol).await;
-        let profile = client.profile(symbol).await;
-        if let Ok(profile) = profile {
-            result.sector = profile.sector;
-            result.industry = profile.industry;
+    let mut handles = Vec::new();
+    for chunk in chunks {
+        if chunk.is_empty() {
+            continue;
         }
-        if let Ok(chart) = chart {
-            let yahoo_price = chart.price;
-            // Amounts quoted like Yahoo's price are converted with the holding's
-            // own price ratio, falling back to the stored fx rate.
-            let to_account = |amount: f64| -> f64 {
-                if yahoo_price > 0.0 && holding.current_price > 0.0 {
-                    amount * (holding.current_price / yahoo_price)
-                } else {
-                    amount * holding.fx_rate
-                }
-            };
-
-            // Trailing 12 months of payouts (Yahoo's forward rate is not
-            // exposed by the public chart endpoint).
-            let cutoff = today - Duration::days(365);
-            let annual_per_share: f64 = chart
-                .dividends
-                .iter()
-                .filter(|(date, _)| *date >= cutoff)
-                .map(|(_, amount)| *amount)
-                .sum();
-
-            let div_yield = if yahoo_price > 0.0 && annual_per_share > 0.0 {
-                let mut y = annual_per_share / yahoo_price * 100.0;
-                if y > 50.0 {
-                    // Dividends in pence against a price in pounds (or similar).
-                    y /= 100.0;
-                }
-                y
-            } else {
-                0.0
-            };
-            result.dividend_yield = r2(div_yield);
-            result.annual_dividend = r2(to_account(annual_per_share) * holding.quantity);
-
-            if !chart.dividends.is_empty() {
-                let last_date = chart.dividends[chart.dividends.len() - 1].0;
-                let mut last_amt = chart.dividends[chart.dividends.len() - 1].1;
-
-                // Payout frequency from the gap between recent payments.
-                let (frequency, step_days) = if chart.dividends.len() >= 4 {
-                    let avg_diff = (last_date - chart.dividends[chart.dividends.len() - 4].0).num_days()
-                        as f64
-                        / 3.0;
-                    if avg_diff < 45.0 {
-                        ("MONTHLY", 30)
-                    } else if avg_diff < 120.0 {
-                        ("QUARTERLY", 91)
-                    } else if avg_diff < 240.0 {
-                        ("SEMI_ANNUAL", 182)
-                    } else {
-                        ("ANNUAL", 365)
-                    }
-                } else if chart.dividends.len() >= 2 {
-                    let avg_diff =
-                        (last_date - chart.dividends[chart.dividends.len() - 2].0).num_days();
-                    if avg_diff < 45 {
-                        ("MONTHLY", 30)
-                    } else if avg_diff < 120 {
-                        ("QUARTERLY", 91)
-                    } else if avg_diff < 240 {
-                        ("SEMI_ANNUAL", 182)
-                    } else {
-                        ("ANNUAL", 365)
-                    }
-                } else {
-                    ("QUARTERLY", 91)
-                };
-                result.payout_frequency = Some(frequency.to_string());
-
-                // Project the upcoming payment dates for the next 365 days.
-                let step = Duration::days(step_days);
-                let mut projected_dates: Vec<NaiveDate> = Vec::new();
-                let mut next_d = last_date + step;
-                while next_d < today {
-                    next_d += step;
-                }
-                while next_d <= today + Duration::days(365) {
-                    if projected_dates.is_empty()
-                        || (next_d - projected_dates[projected_dates.len() - 1]).num_days() > 20
-                    {
-                        projected_dates.push(next_d);
-                    }
-                    next_d += step;
-                }
-
-                if yahoo_price > 0.0 && last_amt / yahoo_price > 0.5 {
-                    last_amt /= 100.0;
-                }
-                let total_holding_payout = r2(to_account(last_amt) * holding.quantity);
-                if total_holding_payout > 0.0 {
-                    for date in projected_dates {
-                        result
-                            .projected
-                            .push((date.format("%Y-%m-%d").to_string(), total_holding_payout));
-                    }
-                }
+        let client = Arc::clone(&client);
+        handles.push(tokio::spawn(async move {
+            let mut out = Vec::with_capacity(chunk.len());
+            for (holding, symbol) in chunk {
+                out.push(enrich_one(&client, &holding, &symbol, today).await);
             }
+            out
+        }));
+    }
+    let mut results: Vec<Enriched> = Vec::new();
+    for handle in handles {
+        if let Ok(mut chunk) = handle.await {
+            results.append(&mut chunk);
         }
-        results.push(result);
     }
 
     // Batch database updates.
@@ -399,4 +313,139 @@ pub async fn enrich_portfolio(
         enriched_count,
         projected_events: projected_events_count,
     }
+}
+
+/// Fetch Yahoo data for one holding and derive its dividend outlook.
+async fn enrich_one(
+    client: &YahooClient,
+    holding: &Holding,
+    symbol: &str,
+    today: NaiveDate,
+) -> Enriched {
+    let mut result = Enriched {
+        ticker: holding.ticker.clone(),
+        sector: None,
+        industry: None,
+        dividend_yield: 0.0,
+        annual_dividend: 0.0,
+        payout_frequency: None,
+        projected: Vec::new(),
+    };
+
+    // shortcut: sector/industry are fetched once per holding and reused on later
+    // syncs (upgrade to a periodic full refresh if Yahoo reclassifies a sector).
+    let known_profile = holding.sector.is_some() && holding.industry.is_some();
+    if known_profile {
+        result.sector = holding.sector.clone();
+        result.industry = holding.industry.clone();
+    }
+
+    let chart = client.chart(symbol).await;
+    if !known_profile {
+        if let Ok(profile) = client.profile(symbol).await {
+            result.sector = profile.sector;
+            result.industry = profile.industry;
+        }
+    }
+    if let Ok(chart) = chart {
+        let yahoo_price = chart.price;
+        // Amounts quoted like Yahoo's price are converted with the holding's
+        // own price ratio, falling back to the stored fx rate.
+        let to_account = |amount: f64| -> f64 {
+            if yahoo_price > 0.0 && holding.current_price > 0.0 {
+                amount * (holding.current_price / yahoo_price)
+            } else {
+                amount * holding.fx_rate
+            }
+        };
+
+        // Trailing 12 months of payouts (Yahoo's forward rate is not
+        // exposed by the public chart endpoint).
+        let cutoff = today - Duration::days(365);
+        let annual_per_share: f64 = chart
+            .dividends
+            .iter()
+            .filter(|(date, _)| *date >= cutoff)
+            .map(|(_, amount)| *amount)
+            .sum();
+
+        let div_yield = if yahoo_price > 0.0 && annual_per_share > 0.0 {
+            let mut y = annual_per_share / yahoo_price * 100.0;
+            if y > 50.0 {
+                // Dividends in pence against a price in pounds (or similar).
+                y /= 100.0;
+            }
+            y
+        } else {
+            0.0
+        };
+        result.dividend_yield = r2(div_yield);
+        result.annual_dividend = r2(to_account(annual_per_share) * holding.quantity);
+
+        if !chart.dividends.is_empty() {
+            let last_date = chart.dividends[chart.dividends.len() - 1].0;
+            let mut last_amt = chart.dividends[chart.dividends.len() - 1].1;
+
+            // Payout frequency from the gap between recent payments.
+            let (frequency, step_days) = if chart.dividends.len() >= 4 {
+                let avg_diff = (last_date - chart.dividends[chart.dividends.len() - 4].0).num_days()
+                    as f64
+                    / 3.0;
+                if avg_diff < 45.0 {
+                    ("MONTHLY", 30)
+                } else if avg_diff < 120.0 {
+                    ("QUARTERLY", 91)
+                } else if avg_diff < 240.0 {
+                    ("SEMI_ANNUAL", 182)
+                } else {
+                    ("ANNUAL", 365)
+                }
+            } else if chart.dividends.len() >= 2 {
+                let avg_diff =
+                    (last_date - chart.dividends[chart.dividends.len() - 2].0).num_days();
+                if avg_diff < 45 {
+                    ("MONTHLY", 30)
+                } else if avg_diff < 120 {
+                    ("QUARTERLY", 91)
+                } else if avg_diff < 240 {
+                    ("SEMI_ANNUAL", 182)
+                } else {
+                    ("ANNUAL", 365)
+                }
+            } else {
+                ("QUARTERLY", 91)
+            };
+            result.payout_frequency = Some(frequency.to_string());
+
+            // Project the upcoming payment dates for the next 365 days.
+            let step = Duration::days(step_days);
+            let mut projected_dates: Vec<NaiveDate> = Vec::new();
+            let mut next_d = last_date + step;
+            while next_d < today {
+                next_d += step;
+            }
+            while next_d <= today + Duration::days(365) {
+                if projected_dates.is_empty()
+                    || (next_d - projected_dates[projected_dates.len() - 1]).num_days() > 20
+                {
+                    projected_dates.push(next_d);
+                }
+                next_d += step;
+            }
+
+            if yahoo_price > 0.0 && last_amt / yahoo_price > 0.5 {
+                last_amt /= 100.0;
+            }
+            let total_holding_payout = r2(to_account(last_amt) * holding.quantity);
+            if total_holding_payout > 0.0 {
+                for date in projected_dates {
+                    result
+                        .projected
+                        .push((date.format("%Y-%m-%d").to_string(), total_holding_payout));
+                }
+            }
+        }
+    }
+
+    result
 }
