@@ -9,7 +9,14 @@ def get_data_dir() -> Path:
     Returns the appropriate data directory.
     If running as a packaged PyInstaller bundle (sys.frozen), uses OS AppData.
     If running from source, uses the local ./data folder.
+    DIVYIELD_DATA_DIR overrides both (used by the Rust parity harness).
     """
+    override = os.environ.get("DIVYIELD_DATA_DIR")
+    if override:
+        data_dir = Path(override).expanduser()
+        data_dir.mkdir(parents=True, exist_ok=True)
+        return data_dir
+
     app_name = "DivYield"
     
     if getattr(sys, 'frozen', False):
