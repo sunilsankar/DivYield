@@ -105,6 +105,7 @@ pub async fn run_combined_sync(pool: &DbPool, state: &Arc<SyncState>, source: &s
 
     state.update(1, 8, "Initializing synchronization...");
     let now_iso = Utc::now().to_rfc3339_opts(SecondsFormat::Micros, false);
+    crate::log_info!("Sync started (source {source})");
 
     if get_trading212_credentials().is_none() {
         if let Ok(conn) = pool.get() {
@@ -182,6 +183,15 @@ pub async fn run_combined_sync(pool: &DbPool, state: &Arc<SyncState>, source: &s
         "Trading 212: {} holdings, {} received dividends. Yahoo Finance: {} upcoming dividends projected.",
         t212_res.holdings_count, t212_res.dividends_count, projected_count
     );
+
+    if overall_success {
+        crate::log_info!("Sync completed: {summary_msg}");
+    } else {
+        crate::log_error!(
+            "Sync failed: {}",
+            t212_res.error.as_deref().unwrap_or("unknown error")
+        );
+    }
 
     drop(guard);
     state.clear();

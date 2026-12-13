@@ -48,12 +48,12 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     let (listener, router, state) = rt.block_on(divyield::bind(port))?;
     let bound_port = listener.local_addr()?.port();
-    eprintln!("DivYield API listening on http://127.0.0.1:{bound_port}");
+    divyield::log_info!("DivYield API listening on http://127.0.0.1:{bound_port}");
 
     rt.spawn(async move {
         divyield::services::scheduler::spawn_scheduler(state.clone());
         if let Err(err) = axum::serve(listener, router).await {
-            eprintln!("server error: {err}");
+            divyield::log_error!("server error: {err}");
         }
     });
 

@@ -3,6 +3,7 @@ pub mod csv;
 pub mod csv_data;
 pub mod db;
 pub mod error;
+pub mod logger;
 pub mod providers;
 pub mod round;
 pub mod routes;
@@ -14,11 +15,12 @@ pub mod yahoo;
 use std::path::Path;
 use std::sync::Arc;
 
-use axum::http::{StatusCode, Uri};
+use axum::http::{header, HeaderValue, Method, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
 use tokio::net::TcpListener;
+use tower_http::cors::CorsLayer;
 
 #[derive(Clone)]
 pub struct AppState {
@@ -201,7 +203,41 @@ pub fn router(state: AppState) -> Router {
             get(routes::analytics::get_income_planner),
         )
         .fallback(fallback)
+        .layer(cors_layer())
         .with_state(state)
+}
+
+/// CORS origins mirroring the Python backend's `CORS_ORIGINS`.
+///
+/// Credentials are allowed (like Starlette), so the methods and headers are
+/// listed explicitly: tower-http rejects a wildcard header list with
+/// `Access-Control-Allow-Credentials: true`.
+fn cors_layer() -> CorsLayer {
+    CorsLayer::new()
+        .allow_origin(vec![
+            HeaderValue::from_static("http://localhost:5173"),
+            HeaderValue::from_static("http://127.0.0.1:5173"),
+            HeaderValue::from_static("http://localhost:3000"),
+            HeaderValue::from_static("http://127.0.0.1:3000"),
+            HeaderValue::from_static("http://localhost:8000"),
+            HeaderValue::from_static("http://127.0.0.1:8000"),
+        ])
+        .allow_methods([
+            Method::GET,
+            Method::POST,
+            Method::PUT,
+            Method::PATCH,
+            Method::DELETE,
+            Method::OPTIONS,
+        ])
+        .allow_headers([
+            header::ACCEPT,
+            header::AUTHORIZATION,
+            header::CONTENT_TYPE,
+            header::ORIGIN,
+            header::HeaderName::from_static("x-requested-with"),
+        ])
+        .allow_credentials(true)
 }
 
 /// Binds the local API server; port 0 picks a free port.
