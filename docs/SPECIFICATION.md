@@ -43,7 +43,7 @@ The user does not manually enter normal holdings or tickers.
 1. Lightweight and fast.
 2. Vite + React + TypeScript frontend.
 3. Tailwind CSS + shadcn/ui.
-4. FastAPI backend.
+4. Axum backend.
 5. SQLite.
 6. Trading 212 access is strictly read-only.
 7. Trading 212 `Orders - Execute` permission must remain disabled.
@@ -79,24 +79,22 @@ The user does not manually enter normal holdings or tickers.
 - Lucide React
 
 ### Backend
-- Python 3.12+
-- FastAPI
-- Uvicorn
-- httpx
-- Pydantic
-- SQLite
+- Rust 2021 (stable toolchain)
+- Axum + Tokio
+- rusqlite (bundled SQLite)
+- reqwest (rustls)
 - keyring
-- cryptography
+- Tauri v2
 
 ### Testing
-- pytest
+- cargo test
 - Vitest
 - Playwright
 
 ### Mobile later
 - React Native + Expo
 - Android + iOS
-- Same versioned FastAPI API
+- Same versioned Axum API
 
 Do not introduce Next.js, PostgreSQL, Prisma, Docker, or unnecessary infrastructure.
 
@@ -111,7 +109,7 @@ Do not introduce Next.js, PostgreSQL, Prisma, Docker, or unnecessary infrastruct
              │                           │
       ┌──────┼──────┐                    │
       │      │      │                    ▼
-     Web  Android  iOS              FastAPI
+     Web  Android  iOS              Axum
       │      │      │                    │
       └──────┴──────┘          ┌─────────┼─────────┐
                                │         │         │
@@ -119,9 +117,9 @@ Do not introduce Next.js, PostgreSQL, Prisma, Docker, or unnecessary infrastruct
                           READ ONLY
 ```
 
-Web: `Vite React → FastAPI → Providers/SQLite`
+Web: `Vite React → Axum → Providers/SQLite`
 
-Future mobile: `React Native → FastAPI → Providers/SQLite`
+Future mobile: `React Native → Axum → Providers/SQLite`
 
 Provider integration logic must not be duplicated in mobile apps.
 
@@ -150,40 +148,40 @@ divyield/
 │   ├── package.json
 │   ├── vite.config.ts
 │   └── tsconfig.json
-├── backend/
-│   ├── app/
-│   │   ├── main.py
-│   │   ├── config.py
-│   │   ├── database.py
-│   │   ├── models.py
-│   │   ├── schemas.py
-│   │   ├── credentials.py
+├── rust/
+│   ├── src/
+│   │   ├── main.rs
+│   │   ├── lib.rs
+│   │   ├── config.rs
+│   │   ├── db.rs
+│   │   ├── secrets.rs
+│   │   ├── csv.rs
+│   │   ├── csv_data.rs
+│   │   ├── yahoo.rs
 │   │   ├── providers/
-│   │   │   ├── trading212.py
-│   │   │   └── eodhd.py
+│   │   │   └── trading212.rs
 │   │   ├── services/
-│   │   │   ├── sync.py
-│   │   │   ├── portfolio.py
-│   │   │   ├── dividends.py
-│   │   │   ├── mapping.py
-│   │   │   ├── analytics.py
-│   │   │   ├── tax.py
-│   │   │   └── export.py
-│   │   └── routers/
-│   │       ├── health.py
-│   │       ├── credentials.py
-│   │       ├── sync.py
-│   │       ├── portfolio.py
-│   │       ├── transactions.py
-│   │       ├── dividends.py
-│   │       ├── calendar.py
-│   │       ├── mappings.py
-│   │       ├── analytics.py
-│   │       ├── tax.py
-│   │       └── export.py
+│   │   │   ├── combined_sync.rs
+│   │   │   ├── t212_sync.rs
+│   │   │   ├── yahoo_sync.rs
+│   │   │   └── scheduler.rs
+│   │   └── routes/
+│   │       ├── health.rs
+│   │       ├── credentials.rs
+│   │       ├── security.rs
+│   │       ├── sync.rs
+│   │       ├── portfolio.rs
+│   │       ├── transactions.rs
+│   │       ├── dividends.rs
+│   │       ├── mappings.rs
+│   │       ├── analytics.rs
+│   │       ├── tax.rs
+│   │       ├── data_tools.rs
+│   │       ├── export.rs
+│   │       ├── preferences.rs
+│   │       └── system.rs
 │   ├── tests/
-│   ├── requirements.txt
-│   └── pyproject.toml
+│   └── Cargo.toml
 ├── docs/
 │   ├── SPECIFICATION.md
 │   ├── API.md
@@ -232,7 +230,7 @@ The application must work with `Orders - Execute` disabled.
 
 The Trading 212 provider must expose read methods only. No trading routes or UI exist. Automated tests must prove this.
 
-All Trading 212 calls live in `backend/app/providers/trading212.py`.
+All Trading 212 calls live in `rust/src/providers/trading212.rs`.
 
 ## 8. Trading 212 IP Access
 
@@ -944,7 +942,7 @@ Open DivYield
 ## 34. Implementation Phases
 
 ### Phase 1 — Foundation
-Vite, React, TypeScript, Tailwind, shadcn/ui, FastAPI, SQLite, API v1, app shell.
+Vite, React, TypeScript, Tailwind, shadcn/ui, Axum, SQLite, API v1, app shell.
 
 ### Phase 2 — Secure Connections
 Trading 212 GUI, EODHD GUI, keychain, validation, masked status.
@@ -982,7 +980,7 @@ Do not build Android/iOS yet.
 
 1. DivYield runs locally.
 2. Web UI uses Vite + React.
-3. FastAPI runs locally.
+3. Axum runs locally.
 4. SQLite initializes.
 5. Trading 212 credentials configure through GUI.
 6. EODHD credentials configure through GUI.

@@ -53,7 +53,7 @@ Get the pre-compiled standalone app directly from [GitHub Releases](https://gith
 | 🪟 **Windows** | [`DivYield-Windows.msi`](https://github.com/sunilsankar/DivYield/releases) | MSI Installer with custom directory, Desktop shortcut, and uninstaller |
 | 🍏 **macOS** | [`DivYield-macOS-Universal.dmg`](https://github.com/sunilsankar/DivYield/releases) | Universal DMG (Apple Silicon & Intel), drag-to-Applications |
 | 📱 **Android** | [`DivYield-Android.apk`](https://github.com/sunilsankar/DivYield/releases) | Standalone APK, on-device SQLite, hardware SecureStore |
-| 🌐 **Web** | Self-hosted via FastAPI + Vite | Local browser dashboard at `localhost:8000` |
+| 🌐 **Web** | Self-hosted via Axum + Vite | Local browser dashboard at `localhost:8000` |
 
 ---
 
@@ -209,10 +209,7 @@ DivYield includes test suites verifying read-only enforcement, calculation accur
 
 ```bash
 # Rust backend test suite
-cargo test --manifest-path rust/Cargo.toml
-
-# API parity harness: boots the Python and Rust backends on one database and diffs the JSON
-python rust/parity/check_parity.py
+cargo test --manifest-path rust/Cargo.toml --all-targets
 
 # Frontend vitest suite (15 tests)
 npm --prefix frontend test -- --run
@@ -236,17 +233,6 @@ DivYield/
 │   │   ├── routes/          # API v1 routes (portfolio, dividends, analytics, ...)
 │   │   └── yahoo.rs         # Yahoo chart/search client with rate limiting
 │   ├── tests/               # Rust integration tests
-│   └── parity/              # Python-vs-Rust API parity harness
-├── backend/                 # Legacy Python backend (reference during the port)
-│   ├── app/
-│   │   ├── main.py          # FastAPI application & static file router
-│   │   ├── config.py        # Environment & platform-aware paths
-│   │   ├── database.py      # SQLite WAL schemas & auto-indexing
-│   │   ├── credentials.py   # OS Keychain & Fernet encryption
-│   │   ├── providers/       # Trading 212 read-only provider & allowlist
-│   │   ├── services/        # Sync orchestrator, yfinance enrichment, tax engine
-│   │   └── routers/         # API v1 routes (portfolio, dividends, analytics, etc.)
-│   └── tests/               # Backend pytest suites
 ├── frontend/
 │   ├── src/
 │   │   ├── components/      # UI components (dashboard, calendar, holdings, etc.)
@@ -259,9 +245,6 @@ DivYield/
 │   │   ├── components/      # Material 3 screens (Dashboard, Calendar, History, Holdings)
 │   │   └── services/        # Local SQLite database & secure credentials storage
 │   └── app.json             # Expo configuration & app identity
-├── wix/                     # WiX Toolset v3 XML installer configuration (.msi)
-├── desktop.py               # pywebview desktop application entrypoint
-└── DivYield.spec            # PyInstaller binary bundling specification
 ```
 
 ---

@@ -9,18 +9,18 @@ This document details the architectural design, security model, and data pipelin
 ```mermaid
 flowchart TB
     subgraph ClientLayer["Client Layer (User Interface)"]
-        WebUI["Web Application (React 18 + TS + Tailwind CSS)"]
-        DesktopApp["Desktop App (pywebview Native Window)"]
+        WebUI["Web Application (React 19 + TS + Tailwind CSS)"]
+        DesktopApp["Desktop App (Tauri Native Window)"]
         ThemeEngine["Theme & Styling Engine (Apple HIG / Sketch UI / Color Grading)"]
     end
 
-    subgraph DesktopShell["Desktop Shell (desktop.py)"]
+    subgraph DesktopShell["Desktop Shell (rust/src/main.rs)"]
         SocketAllocator["Ephemeral Port Allocator (port=0)"]
         StaticServer["Static File Server (React dist mounted at /)"]
     end
 
-    subgraph APILayer["API Gateway (FastAPI @ /api/v1)"]
-        MainApp["FastAPI Main (app/main.py)"]
+    subgraph APILayer["API Gateway (Axum @ /api/v1)"]
+        MainApp["Axum Main (rust/src/lib.rs)"]
         HealthRouter["/health"]
         CredsRouter["/credentials & /connections"]
         SecurityRouter["/security (status, verify, set, remove)"]
@@ -35,16 +35,16 @@ flowchart TB
     end
 
     subgraph ServiceLayer["Core Domain Services"]
-        CombinedSync["Combined Sync Orchestrator (combined_sync.py)"]
-        T212Sync["Trading 212 Sync & FX Derivation (trading212_sync.py)"]
-        YahooEnrichment["Yahoo Finance Enrichment (yfinance_enrichment.py)"]
-        TaxEngine["Netherlands Box 3 Engine (tax_engine.py)"]
-        CashInterestService["Uninvested Cash Interest Service (cash_interest.py)"]
-        CSVService["CSV Import / Export Engine (csv_io.py)"]
+        CombinedSync["Combined Sync Orchestrator (rust/src/services/combined_sync.rs)"]
+        T212Sync["Trading 212 Sync & FX Derivation (rust/src/services/t212_sync.rs)"]
+        YahooEnrichment["Yahoo Finance Enrichment (rust/src/services/yahoo_sync.rs)"]
+        TaxEngine["Netherlands Box 3 Engine (rust/src/routes/tax.rs)"]
+        CashInterestService["Uninvested Cash Interest Service (rust/src/routes/data_tools.rs)"]
+        CSVService["CSV Import / Export Engine (rust/src/csv_data.rs)"]
     end
 
     subgraph SecurityLayer["Security & Credential Management"]
-        SecurityAllowlist["Read-Only Allowlist Guard (trading212_allowlist.py)"]
+        SecurityAllowlist["Read-Only Allowlist Guard (rust/src/providers/trading212.rs)"]
         KeyringManager["OS Keychain Manager (macOS / Windows / SecretService)"]
         FernetFallback["Encrypted Secrets Fallback (data/.secrets.enc with 0600 key)"]
         AppLockEngine["App Password & PIN Lock Engine (Desktop Keyring / Mobile SecureStore)"]
@@ -133,20 +133,20 @@ flowchart TB
 ## 2. System Components & Layers
 
 ### 2.1 Frontend Client
-- **Framework**: React 18, TypeScript, Tailwind CSS, Vite.
+- **Framework**: React 19, TypeScript, Tailwind CSS, Vite.
 - **Visual Presentation**:
   - **Apple HIG Mode**: Native San Francisco typography (`-apple-system`), `#f5f5f7` window backgrounds, flush translucent sidebar, Apple Blue accents (`#007aff`).
   - **Hand-Drawn Sketch Mode**: Paper grid theme, organic borders, ink drop shadows, and playful typography (`Architects Daughter`, `Patrick Hand`).
   - **Color Grading**: Dynamic accent switching (Indigo, Forest Mint, Warm Amber, Ruby Rose, Ocean Teal).
 - **Direct Logo CDN Integration**: Stock logos are loaded directly in the client via `https://trading212equities.s3.eu-central-1.amazonaws.com/{cleanTicker}.png` with an initial-avatar fallback. No image assets are stored locally.
 
-### 2.2 Desktop Shell (`desktop.py` & `DivYield.spec`)
-- Employs **`pywebview`** to generate a native window without browser address bars.
+### 2.2 Desktop Shell (`rust/src/main.rs` and the Tauri bundle)
+- Employs **`Tauri`** to generate a native window without browser address bars.
 - Uses an OS socket allocator (`port=0`) to select a random free port on startup, eliminating port collision issues.
-- Starts `uvicorn` in a background daemon thread serving both API endpoints and React build assets.
+- Serves the API and the embedded React build from one tokio runtime.
 - Automatically resolves persistent storage paths to OS-native AppData directories (`~/Library/Application Support/DivYield` or `%APPDATA%\DivYield`).
 
-### 2.3 API Gateway (`backend/app/main.py`)
+### 2.3 API Gateway (`rust/src/lib.rs`)
 - Standardized under versioned prefix **`/api/v1`**.
 - Fully decoupled: supports the React frontend, desktop wrapper, and future React Native / Expo mobile applications.
 - CORS configured for local clients (`http://localhost:5173`, `http://127.0.0.1:*`).
@@ -169,13 +169,13 @@ Metadata                  ON
 Orders - Execute         OFF (MANDATORY)
 ```
 
-1. **Allowlist Enforcement**: `app/providers/trading212_allowlist.py` defines `TRADING212_READ_ALLOWLIST` with permitted GET routes only.
+1. **Allowlist Enforcement**: `rust/src/providers/trading212.rs` defines `TRADING212_READ_ALLOWLIST` with permitted GET routes only.
 2. **Forbidden Action Blocking**: `FORBIDDEN_OPERATIONS` rejects methods and endpoints containing `buy`, `sell`, `place_order`, `execute_order`, `modify_order`, `cancel_order`, or `transfer`.
-3. **Automated Verification**: Automated test suite (`test_trading212_readonly.py`) runs in CI to verify that no mutation methods exist anywhere in the codebase.
+3. **Automated Verification**: Automated test suite (`rust/tests/readonly.rs`) runs in CI to verify that no mutation methods exist anywhere in the codebase.
 
 ### 3.2 Key & Credential Protection
 - API keys are **never** stored in plain SQLite, localStorage, or git.
-- The `app/credentials.py` module uses **`keyring`** to access the operating system's native keychain:
+- The `rust/src/secrets.rs` module uses **`keyring`** to access the operating system's native keychain:
   - macOS: Keychain Services
   - Windows: Windows Credential Manager
   - Linux: SecretService / FreeDesktop
@@ -186,7 +186,7 @@ Orders - Execute         OFF (MANDATORY)
 
 ## 4. Unified Sync Pipeline
 
-The sync pipeline (`app/services/combined_sync.py`) coordinates data ingestion from Trading 212 and enrichment from EODHD:
+The sync pipeline (`app/services/rust/src/services/combined_sync.rs`) coordinates data ingestion from Trading 212 and enrichment from EODHD:
 
 ```mermaid
 sequenceDiagram

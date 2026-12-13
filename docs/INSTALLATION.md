@@ -36,7 +36,7 @@ If you just want to run DivYield without compiling from source, download the pre
 - **Linux**: Ubuntu 20.04+, Debian 11+, Fedora 36+, Arch Linux
 
 ### Software Dependencies
-- **Python**: Version 3.10 to 3.14
+- **Rust**: 1.88+ (stable toolchain)
 - **Node.js**: Version 18.0 or newer
 - **npm** (bundled with Node.js) or **pnpm**
 - **Git**
@@ -52,73 +52,49 @@ git clone git@github.com:sunilsankar/DivYield.git
 cd DivYield
 ```
 
-### 2. Backend Environment & Dependencies
-
-From the repository root:
+### 2. Frontend Dependencies
 
 ```bash
-# Navigate to backend directory
-cd backend
-
-# Create a virtual environment
-python3 -m venv .venv
-
-# Activate the virtual environment
-# On macOS / Linux:
-source .venv/bin/activate
-# On Windows PowerShell:
-# .venv\Scripts\Activate.ps1
-# On Windows Command Prompt:
-# .venv\Scripts\activate.bat
-
-# Upgrade pip and install requirements
-pip install --upgrade pip
-pip install -r requirements.txt
+cd frontend
+npm install
+npm run build   # the Rust binary embeds frontend/dist
+cd ..
 ```
 
-### 3. Initialize SQLite Database
+### 3. Backend (Rust)
 
-Initialize the database schema with WAL (Write-Ahead Logging) mode and composite query indices:
+The backend is a single Rust crate; it creates and migrates the SQLite
+database (`data/divyield.db`, gitignored) on first start.
 
 ```bash
-python3 -c "from app.database import init_db; init_db()"
+cd rust
+cargo run --release -- --server-only --port 8000
 ```
-This generates the SQLite database at `data/divyield.db` (gitignored).
 
-### 4. Start the FastAPI Development Server
-
-```bash
-uvicorn app.main:app --reload --port 8000
-```
 - API Base URL: `http://localhost:8000`
-- Interactive OpenAPI / Swagger Docs: `http://localhost:8000/docs`
-- ReDoc Documentation: `http://localhost:8000/redoc`
+- Health check: `http://localhost:8000/api/v1/health`
 
-### 5. Frontend Setup
+### 4. Frontend Dev Server
 
 In a separate terminal window:
 
 ```bash
 cd frontend
 
-# Install JavaScript dependencies
-npm install
-
 # Start Vite hot-reloading development server
 npm run dev
 ```
 
-The web dashboard is now live at **`http://localhost:5173`**.
+The web dashboard is now live at **`http://localhost:5173`**; Vite proxies
+`/api` to `127.0.0.1:8000`.
 
-### 6. Run Test Verification Suites
-
-Make sure all automated test suites pass:
+### 5. Run Test Verification Suites
 
 ```bash
-# Run 73 backend unit and security tests (from project root with venv active)
-pytest backend/tests
+# Run the Rust backend and security tests
+cargo test --manifest-path rust/Cargo.toml --all-targets
 
-# Run 14 frontend unit tests (from frontend directory)
+# Run the frontend unit tests (from frontend directory)
 cd frontend
 npm test -- --run
 
@@ -130,11 +106,10 @@ npm run build
 
 ## Building Standalone Desktop Applications
 
-DivYield can be packaged as a single native desktop executable using **`pywebview`** and **PyInstaller**. The executable runs the backend server invisibly in a daemon thread on a random available port, serves the React static files, and launches a native window without browser address bars.
+DivYield is packaged with **Tauri v2**: a native window (WebView) around the
+Rust binary, which serves both the API and the embedded React build.
 
 ### 1. Build the React Frontend
-
-PyInstaller bundles the compiled React application. You must build the frontend first:
 
 ```bash
 cd frontend
@@ -143,52 +118,28 @@ cd ..
 ```
 This writes the production distribution to `frontend/dist/`.
 
-### 2. Install Desktop Packaging Dependencies
-
-Ensure your virtual environment is active:
+### 2. Build the Desktop Bundle
 
 ```bash
-pip install pyinstaller pywebview
+cd rust
+../frontend/node_modules/.bin/tauri build
 ```
 
-### 3. Build Standalone Binary
+### 3. Output Artifacts
 
-Run PyInstaller using the provided `DivYield.spec` configuration:
-
-```bash
-pyinstaller DivYield.spec --clean
-```
-
-### 4. Output Artifacts
-
-- **macOS (`dist/DivYield.app`)**:
-  - Standalone macOS Application Bundle.
-  - To package into a distributable DMG on macOS:
-    ```bash
-    hdiutil create -volname "DivYield" -srcfolder "dist/DivYield.app" -ov -format UDZO "DivYield-macOS.dmg"
-    ```
-- **Windows (`dist/DivYield/DivYield.exe`)**:
-  - Standalone Windows application directory containing `DivYield.exe`.
-  - Can be built into a native `DivYield-Windows.msi` installer using the included WiX configuration:
-    ```powershell
-    # 1. Harvest files from PyInstaller dist
-    heat dir "dist\DivYield" -cg DivYieldComponents -dr INSTALLFOLDER -scom -sreg -srd -var var.SourceDir -gg -out "dist\HarvestedComponents.wxs"
-    # 2. Compile WiX sources
-    candle -dSourceDir="dist\DivYield" -out "dist\" wix\Product.wxs dist\HarvestedComponents.wxs
-    # 3. Link MSI installer with standard UI
-    light -ext WixUIExtension -sice:ICE69 -sice:ICE91 -out "DivYield-Windows.msi" dist\Product.wixobj dist\HarvestedComponents.wixobj
-    ```
+- **macOS (`rust/target/release/bundle/dmg/DivYield-macOS-universal.dmg`)**:
+  - Installable disk image with the application bundle.
+- **Windows (`rust/target/release/bundle/msi/DivYield-Windows.msi`)**:
+  - Native MSI installer.
 
 ### How the Desktop App Operates
-- It imports `desktop.py`.
 - It finds an available ephemeral port using OS socket binding (`port=0`), avoiding conflicts with existing services.
-- It launches FastAPI in a background daemon thread with `uvicorn.Server`.
-- It mounts `frontend/dist` at the root path `/`.
+- It serves `/api/v1` and the embedded React build from one tokio runtime.
+- It opens a native window (1280×800, minimum 900×600) without browser address bars.
 - It redirects database storage and encrypted secret keys to the user's OS application directory:
   - macOS: `~/Library/Application Support/DivYield/`
   - Windows: `%APPDATA%\DivYield\`
   - Linux: `~/.local/share/DivYield/`
-- It opens an 800×1200 native window with Apple HIG or Windows modern styling.
 
 ---
 
@@ -240,15 +191,15 @@ npm install
 npm run build
 ```
 
-### 2. Set Up Python Production Environment
+### 2. Build the Rust Binary
 
 ```bash
-cd ../backend
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt gunicorn
-python3 -c "from app.database import init_db; init_db()"
+cd ../rust
+cargo build --release
 ```
+
+The binary embeds the frontend build and serves `/api/v1` plus the SPA from
+the same origin.
 
 ### 3. Systemd Service Unit
 
@@ -263,14 +214,9 @@ After=network.target
 Type=simple
 User=www-data
 Group=www-data
-WorkingDirectory=/var/www/DivYield/backend
-Environment="PATH=/var/www/DivYield/backend/.venv/bin"
-ExecStart=/var/www/DivYield/backend/.venv/bin/gunicorn app.main:app \
-    --workers 2 \
-    --worker-class uvicorn.workers.UvicornWorker \
-    --bind 127.0.0.1:8000 \
-    --access-logfile /var/log/divyield/access.log \
-    --error-logfile /var/log/divyield/error.log
+WorkingDirectory=/var/www/DivYield/rust
+Environment=DIVYIELD_DATA_DIR=/var/lib/divyield
+ExecStart=/var/www/DivYield/rust/target/release/divyield --server-only --port 8000
 Restart=always
 RestartSec=5
 
@@ -281,8 +227,8 @@ WantedBy=multi-user.target
 Enable and start the service:
 
 ```bash
-sudo mkdir -p /var/log/divyield
-sudo chown -R www-data:www-data /var/log/divyield
+sudo mkdir -p /var/lib/divyield
+sudo chown -R www-data:www-data /var/lib/divyield
 sudo systemctl daemon-reload
 sudo systemctl enable divyield
 sudo systemctl start divyield
@@ -304,7 +250,7 @@ server {
         try_files $uri $uri/ /index.html;
     }
 
-    # API endpoints routed to FastAPI
+    # API endpoints routed to the Rust backend
     location /api/ {
         proxy_pass http://127.0.0.1:8000;
         proxy_http_version 1.1;
@@ -378,13 +324,11 @@ DivYield includes built-in financial enrichment via Yahoo Finance with rate limi
 
 ## Troubleshooting & FAQ
 
-### 1. "No module named 'app'"
-Run uvicorn from the `backend/` directory or pass the `--app-dir` argument:
+### 1. "error: linker `cc` not found"
+Install the Rust toolchain and a C compiler:
 ```bash
-# Either:
-cd backend && uvicorn app.main:app --reload
-# Or from root:
-uvicorn app.main:app --app-dir backend --reload
+rustup update stable
+xcode-select --install        # macOS
 ```
 
 ### 2. Trading 212 Connection Test Returns "invalid_credentials"
@@ -393,9 +337,9 @@ uvicorn app.main:app --app-dir backend --reload
 - Confirm the IP address running DivYield is permitted if you set IP whitelisting in Trading 212.
 
 ### 3. Port Already in Use (Web Dev)
-If port 8000 is occupied, run FastAPI on another port:
+If port 8000 is occupied, run the backend on another port:
 ```bash
-uvicorn app.main:app --port 8001
+cd rust && cargo run --release -- --server-only --port 8001
 ```
 Then configure the frontend proxy in `frontend/vite.config.ts` or set `VITE_API_URL=http://localhost:8001`.
 *(The desktop application automatically finds an unused port).*
