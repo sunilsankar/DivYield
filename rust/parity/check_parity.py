@@ -32,6 +32,7 @@ VOLATILE = {"timestamp"}
 # (method, path, json body) - responses are compared field by field.
 CASES = [
     ("GET", "/api/v1/health", None),
+    ("GET", "/api/v1/updates", None),
     ("GET", "/api/v1/portfolio", None),
     ("GET", "/api/v1/holdings", None),
     ("GET", "/api/v1/transactions", None),

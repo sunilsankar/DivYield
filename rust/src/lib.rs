@@ -44,6 +44,10 @@ pub fn router(state: AppState) -> Router {
             &format!("{prefix}/health"),
             get(routes::health::health),
         )
+        .route(
+            &format!("{prefix}/updates"),
+            get(routes::health::updates),
+        )
         .route(&format!("{prefix}/portfolio"), get(routes::portfolio::portfolio))
         .route(&format!("{prefix}/holdings"), get(routes::portfolio::holdings))
         .route(
