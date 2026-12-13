@@ -47,6 +47,18 @@ pip install -r requirements.txt
 uvicorn app.main:app --reload
 ```
 
+## Known differences from the Python backend
+
+- **Yahoo Finance**: the Rust port uses Yahoo's public chart and search JSON
+  endpoints instead of `yfinance` (no crumb/cookie handshake, no browser
+  impersonation). The forward dividend rate and the official announced
+  dividend date are not exposed by those endpoints, so the annual dividend is
+  the trailing 12 months of payouts and projected dates are `last payout +
+  step`. Yahoo's own forward rate is used as soon as it is available again.
+- **Trailing ticker**: `GET /transactions` returns an empty ticker for rows
+  with a NULL ticker; Python raised a 500 there.
+- The Python backend remains the reference until the cutover.
+
 ## Tests
 
 Rust backend:

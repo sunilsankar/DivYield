@@ -125,6 +125,10 @@ CASES = [
         "PARITY2,Parity Two,2,10,12,24,EUR,Tech,1,0.5,Annual\r\n",
     ),
     ("POST", "/api/v1/sync/settings", {"sync_frequency": "daily"}),
+    # The copied credentials are stripped, so both backends answer without
+    # touching the live Trading 212 account.
+    ("POST", "/api/v1/credentials/trading212/test", {}),
+    ("POST", "/api/v1/sync", {}),
     ("POST", "/api/v1/security/verify", {"password": "parity"}),
     (
         "POST",
@@ -179,6 +183,32 @@ def wait_for(url: str, process: subprocess.Popen, timeout: float = 30.0) -> None
         except httpx.HTTPError:
             time.sleep(0.2)
     raise RuntimeError(f"server did not start: {url}")
+
+
+def strip_trading212_credentials(data_dir: str) -> None:
+    """Removes the Trading 212 credentials from the copied secret store.
+
+    The parity run must never reach the live account, so the copied store is
+    rewritten without the Trading 212 keys.
+    """
+    key_path = os.path.join(data_dir, ".secret.key")
+    store_path = os.path.join(data_dir, ".secrets.enc")
+    if not (os.path.exists(key_path) and os.path.exists(store_path)):
+        return
+    from cryptography.fernet import Fernet
+
+    with open(key_path, "rb") as handle:
+        key = handle.read().strip()
+    with open(store_path, "rb") as handle:
+        token = handle.read()
+    try:
+        store = json.loads(Fernet(key).decrypt(token))
+    except Exception:
+        return
+    for name in ("trading212_api_key", "trading212_api_secret", "trading212_environment"):
+        store.pop(name, None)
+    with open(store_path, "wb") as handle:
+        handle.write(Fernet(key).encrypt(json.dumps(store).encode()))
 
 
 def diff(python: Any, rust: Any, path: str = "") -> list[str]:
@@ -239,6 +269,7 @@ def main() -> int:
         source = os.path.join(ROOT, "data", name)
         if os.path.exists(source):
             shutil.copy(source, os.path.join(data_dir, name))
+    strip_trading212_credentials(data_dir)
 
     env = {**os.environ, "DIVYIELD_DATA_DIR": data_dir, "DIVYIELD_NO_KEYRING": "1"}
     # The null keyring backend makes Python use the same encrypted file as Rust.
