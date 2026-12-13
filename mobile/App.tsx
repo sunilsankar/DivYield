@@ -18,7 +18,6 @@ import {
   getClosedPositions,
   getDividends,
   getHoldings,
-  getMonthlyDividends,
   getPortfolioSummary,
   getSetting,
   getTransactions,
@@ -55,9 +54,6 @@ function MainApp() {
   const [closedPositions, setClosedPositions] = useState<ClosedPosition[]>([]);
   const [dividends, setDividends] = useState<DividendEvent[]>([]);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
-  const [monthlyDividends, setMonthlyDividends] = useState<
-    Array<{ month: string; received: number; forecast: number }>
-  >([]);
   const [lastSynced, setLastSynced] = useState<string | null>(null);
 
   const [syncProgress, setSyncProgress] = useState<SyncProgress>({
@@ -103,7 +99,6 @@ function MainApp() {
       const cp = await getClosedPositions();
       const d = await getDividends();
       const tx = await getTransactions(2000);
-      const m = await getMonthlyDividends();
       const ls = await getSetting('last_synced', '');
 
       setSummary(s);
@@ -111,7 +106,6 @@ function MainApp() {
       setClosedPositions(cp);
       setDividends(d);
       setTransactions(tx);
-      setMonthlyDividends(m);
       if (ls) setLastSynced(ls);
     } catch (e) {
       console.error('Error loading database data:', e);
@@ -198,7 +192,6 @@ function MainApp() {
             summary={summary}
             holdings={holdings}
             dividends={dividends}
-            monthlyDividends={monthlyDividends}
             onNavigateTab={setCurrentTab}
           />
         )}

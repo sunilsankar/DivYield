@@ -321,37 +321,6 @@ export async function getDividends(): Promise<DividendEvent[]> {
   `);
 }
 
-export async function getMonthlyDividends(year?: number): Promise<{ month: string; received: number; forecast: number }[]> {
-  const targetYear = year || new Date().getFullYear();
-  const db = await getDb();
-
-  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-  const result = months.map(m => ({ month: m, received: 0, forecast: 0 }));
-
-  const rows = await db.getAllAsync<{ month_num: string; status: string; total: number }>(`
-    SELECT
-      strftime('%m', payment_date) as month_num,
-      status,
-      SUM(amount) as total
-    FROM dividend_events
-    WHERE strftime('%Y', payment_date) = ?
-    GROUP BY strftime('%m', payment_date), status
-  `, String(targetYear));
-
-  for (const row of rows) {
-    const idx = parseInt(row.month_num, 10) - 1;
-    if (idx >= 0 && idx < 12) {
-      if (row.status === 'RECEIVED') {
-        result[idx].received = Math.round(row.total * 100) / 100;
-      } else {
-        result[idx].forecast = Math.round(row.total * 100) / 100;
-      }
-    }
-  }
-
-  return result;
-}
-
 export async function batchUpsertHoldings(holdings: Holding[]): Promise<void> {
   const db = await getDb();
 
