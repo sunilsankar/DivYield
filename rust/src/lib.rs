@@ -146,6 +146,38 @@ pub fn router(state: AppState) -> Router {
             &format!("{prefix}/sync/settings"),
             get(routes::sync::get_settings).post(routes::sync::update_settings),
         )
+        .route(
+            &format!("{prefix}/analytics/overview"),
+            get(routes::analytics::get_analytics_overview),
+        )
+        .route(
+            &format!("{prefix}/analytics/allocation"),
+            get(routes::analytics::get_analytics_allocation),
+        )
+        .route(
+            &format!("{prefix}/analytics/dividends"),
+            get(routes::analytics::get_analytics_dividends),
+        )
+        .route(
+            &format!("{prefix}/analytics/value"),
+            get(routes::analytics::get_analytics_value),
+        )
+        .route(
+            &format!("{prefix}/analytics/projections"),
+            get(routes::analytics::get_dividend_projections),
+        )
+        .route(
+            &format!("{prefix}/analytics/growth"),
+            get(routes::analytics::get_dividend_growth),
+        )
+        .route(
+            &format!("{prefix}/analytics/diversification"),
+            get(routes::analytics::get_analytics_diversification),
+        )
+        .route(
+            &format!("{prefix}/analytics/income-planner"),
+            get(routes::analytics::get_income_planner),
+        )
         .fallback(fallback)
         .with_state(state)
 }

@@ -82,6 +82,33 @@ impl Params {
         Ok(Some(value))
     }
 
+    /// An optional float parameter with both bounds.
+    pub fn float_range(&self, key: &str, min: f64, max: f64) -> Result<Option<f64>, ApiError> {
+        let raw = self.get(key).unwrap_or_default();
+        let Some(value) = self.float(key)? else {
+            return Ok(None);
+        };
+        if value < min {
+            return Err(ApiError::validation(vec![json!({
+                "type": "greater_than_equal",
+                "loc": ["query", key],
+                "msg": format!("Input should be greater than or equal to {min}"),
+                "input": raw,
+                "ctx": { "ge": min },
+            })]));
+        }
+        if value > max {
+            return Err(ApiError::validation(vec![json!({
+                "type": "less_than_equal",
+                "loc": ["query", key],
+                "msg": format!("Input should be less than or equal to {max}"),
+                "input": raw,
+                "ctx": { "le": max },
+            })]));
+        }
+        Ok(Some(value))
+    }
+
     /// An optional boolean parameter, reporting FastAPI's 422 error shape.
     pub fn bool(&self, key: &str, default: bool) -> Result<bool, ApiError> {
         let Some(raw) = self.get(key) else {

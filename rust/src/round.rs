@@ -7,12 +7,35 @@ pub fn round(x: f64, digits: usize) -> f64 {
     format!("{:.*}", digits, x).parse().unwrap_or(x)
 }
 
+pub fn r1(x: f64) -> f64 {
+    round(x, 1)
+}
+
 pub fn r2(x: f64) -> f64 {
     round(x, 2)
 }
 
 pub fn r4(x: f64) -> f64 {
     round(x, 4)
+}
+
+/// Python's `round(x)` returns an int, rounding the exact value half-to-even.
+pub fn round_int(x: f64) -> i64 {
+    if !x.is_finite() {
+        return x as i64;
+    }
+    let floor = x.floor();
+    let diff = x - floor;
+    let rounded = if diff > 0.5 {
+        floor + 1.0
+    } else if diff < 0.5 {
+        floor
+    } else if (floor as i64) % 2 == 0 {
+        floor
+    } else {
+        floor + 1.0
+    };
+    rounded as i64
 }
 
 /// Formats a float like Python's `format(x, ',.2f')`, with thousands separators.

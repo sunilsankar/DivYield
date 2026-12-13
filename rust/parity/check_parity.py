@@ -67,6 +67,20 @@ CASES = [
     ("GET", "/api/v1/connections", None),
     ("GET", "/api/v1/sync/status", None),
     ("GET", "/api/v1/sync/settings", None),
+    ("GET", "/api/v1/analytics/overview", None),
+    ("GET", "/api/v1/analytics/allocation", None),
+    ("GET", "/api/v1/analytics/dividends", None),
+    ("GET", "/api/v1/analytics/value", None),
+    ("GET", "/api/v1/analytics/projections", None),
+    (
+        "GET",
+        "/api/v1/analytics/projections?years=5&dividend_growth_rate=3.5"
+        "&expected_price_growth=-1.5&annual_contribution=500&dividend_reinvestment=false",
+        None,
+    ),
+    ("GET", "/api/v1/analytics/growth", None),
+    ("GET", "/api/v1/analytics/diversification", None),
+    ("GET", "/api/v1/analytics/income-planner", None),
     # write endpoints (both servers write to the same throwaway database)
     ("POST", "/api/v1/preferences", {"base_currency": "USD"}),
     ("POST", "/api/v1/mappings", {"trading212_ticker": "PARITY", "yahoo_ticker": "PARITY_Y"}),
@@ -142,6 +156,13 @@ INVALID_ENDPOINTS = [
     ("POST", "/api/v1/security/verify", {"password": ""}),
     ("POST", "/api/v1/credentials/trading212", {"api_key": ""}),
     ("POST", "/api/v1/credentials/trading212", {"api_key": "x", "environment": "sandbox"}),
+    ("GET", "/api/v1/analytics/projections?years=0", None),
+    ("GET", "/api/v1/analytics/projections?years=31", None),
+    ("GET", "/api/v1/analytics/projections?years=abc", None),
+    ("GET", "/api/v1/analytics/projections?dividend_growth_rate=51", None),
+    ("GET", "/api/v1/analytics/projections?expected_price_growth=-25", None),
+    ("GET", "/api/v1/analytics/projections?annual_contribution=-1", None),
+    ("GET", "/api/v1/analytics/projections?dividend_reinvestment=maybe", None),
 ]
 
 

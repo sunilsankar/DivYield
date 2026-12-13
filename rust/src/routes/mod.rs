@@ -1,3 +1,4 @@
+pub mod analytics;
 pub mod body;
 pub mod credentials;
 pub mod data_tools;

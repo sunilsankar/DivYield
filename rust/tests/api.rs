@@ -149,3 +149,40 @@ async fn dividends_and_calendar_split_received_from_expected() {
     assert_eq!(json["total_expected"], 10.0);
     assert_eq!(json["total_amount"], 35.5);
 }
+
+#[tokio::test]
+async fn analytics_overview_and_diversification_match_python_backend() {
+    let dir = tempfile::tempdir().unwrap();
+    let db_path = dir.path().join("divyield.db");
+    seeded_db(&db_path);
+
+    let app = divyield::build_router(&db_path).unwrap();
+    let (status, json) = get(app, "/api/v1/analytics/overview").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(json["total_portfolio_value"], 1500.0);
+    assert_eq!(json["total_invested"], 1000.0);
+    assert_eq!(json["total_unrealized_pnl"], 500.0);
+    assert_eq!(json["total_annual_dividend"], 24.0);
+    assert_eq!(json["portfolio_yield"], 1.6);
+    assert_eq!(json["yield_on_cost"], 2.4);
+    assert_eq!(json["top1_concentration"], 100.0);
+    assert_eq!(
+        json["single_stock_warnings"][0],
+        "AAPL represents 100.0% of total portfolio (exceeds 15% concentration safety guideline)"
+    );
+    assert_eq!(json["holdings_concentration"][0]["ticker"], "AAPL");
+    assert_eq!(json["frequency_breakdown"][0]["frequency"], "Quarterly");
+    assert_eq!(json["income_by_holding"][0]["percentage_of_total_income"], 100.0);
+
+    let app = divyield::build_router(&db_path).unwrap();
+    let (status, json) = get(app, "/api/v1/analytics/diversification").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(json["overall_score"], 11);
+    assert_eq!(json["rating"], "High Risk / Concentrated");
+    assert_eq!(json["hhi_index"], 10000.0);
+    assert_eq!(json["effective_holdings"], 1.0);
+    assert_eq!(json["total_holdings_count"], 1);
+    assert_eq!(json["total_sectors_count"], 1);
+    // AAPL ends with "L", so the Python ticker-suffix heuristic calls it UK.
+    assert_eq!(json["geographic_exposure"][0]["region"], "United Kingdom");
+}
