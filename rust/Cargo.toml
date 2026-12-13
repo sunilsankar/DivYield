@@ -1,6 +1,7 @@
 [package]
 name = "divyield"
-version = "0.9.0-alpha"
+# Bundle version: the MSI target needs a numeric-only pre-release identifier.
+version = "0.9.0-1"
 edition = "2021"
 description = "DivYield backend and desktop shell"
 
