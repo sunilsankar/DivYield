@@ -1,64 +1,75 @@
 //! Trading 212 sync against a mock server (port of the Python sync tests).
 
-use axum::routing::get;
-use axum::{Json, Router};
-use serde_json::json;
+use axum::response::IntoResponse;
+use axum::http::Uri;
+use axum::Json;
+use serde_json::{json, Value};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
 use tokio::net::TcpListener;
 
-fn mock_app() -> Router {
-    Router::new()
-        .route(
-            "/api/v0/equity/account/cash",
-            get(|| async {
-                Json(json!({"free": 1000.0, "total": 2500.0, "ppl": 120.0, "currency": "EUR"}))
-            }),
-        )
-        .route(
-            "/api/v0/equity/account/summary",
-            get(|| async { Json(json!({"currency": "EUR", "ppl": 120.0})) }),
-        )
-        .route(
-            "/api/v0/equity/metadata/instruments",
-            get(|| async {
-                Json(json!([{"ticker": "ASML_NL_EQ", "name": "ASML Holding", "currencyCode": "EUR", "isin": "NL0010273215"}]))
-            }),
-        )
-        .route(
-            "/api/v0/equity/portfolio",
-            get(|| async {
-                Json(json!([{"ticker": "ASML_NL_EQ", "quantity": 2.0, "averagePrice": 500.0, "currentPrice": 600.0, "ppl": 200.0, "fxPpl": 0.0}]))
-            }),
-        )
-        .route(
-            "/api/v0/equity/history/orders",
-            get(|| async {
-                Json(json!({
-                    "items": [{
-                        "order": {"id": 1, "ticker": "ASML_NL_EQ", "side": "BUY", "status": "FILLED"},
-                        "fill": {"id": 9, "quantity": 2.0, "price": 500.0, "filledAt": "2026-01-05T10:00:00Z"}
-                    }],
-                    "nextPagePath": null
-                }))
-            }),
-        )
-        .route(
-            "/api/v0/equity/history/transactions",
-            get(|| async {
-                Json(json!({
+/// Canned Trading 212 responses. The cash endpoint answers 429 once to
+/// exercise the retry path, and the orders endpoint paginates.
+fn mock_app(cash_calls: Arc<AtomicUsize>) -> axum::Router {
+    axum::Router::new().fallback(move |uri: Uri| {
+        let cash_calls = cash_calls.clone();
+        async move {
+            let path = uri.path();
+            let cursor = uri
+                .query()
+                .and_then(|query| query.split("cursor=").nth(1))
+                .map(|value| value.split('&').next().unwrap_or("").to_string());
+            let body: Value = match path {
+                "/api/v0/equity/account/cash" => {
+                    if cash_calls.fetch_add(1, Ordering::SeqCst) == 0 {
+                        return (
+                            axum::http::StatusCode::TOO_MANY_REQUESTS,
+                            [("Retry-After", "0.01")],
+                            "rate limited",
+                        )
+                            .into_response();
+                    }
+                    json!({"free": 1000.0, "total": 2500.0, "ppl": 120.0, "currency": "EUR"})
+                }
+                "/api/v0/equity/account/summary" => json!({"currency": "EUR", "ppl": 120.0}),
+                "/api/v0/equity/metadata/instruments" => json!([
+                    {"ticker": "ASML_NL_EQ", "name": "ASML Holding", "currencyCode": "EUR", "isin": "NL0010273215"}
+                ]),
+                "/api/v0/equity/portfolio" => json!([
+                    {"ticker": "ASML_NL_EQ", "quantity": 2.0, "averagePrice": 500.0, "currentPrice": 600.0, "ppl": 200.0, "fxPpl": 0.0}
+                ]),
+                "/api/v0/equity/history/orders" => {
+                    if cursor.is_none() {
+                        json!({
+                            "items": [{
+                                "order": {"id": 1, "ticker": "ASML_NL_EQ", "side": "BUY", "status": "FILLED"},
+                                "fill": {"id": 9, "quantity": 2.0, "price": 500.0, "filledAt": "2026-01-05T10:00:00Z"}
+                            }],
+                            "nextPagePath": "/api/v0/equity/history/orders?cursor=page2token"
+                        })
+                    } else {
+                        json!({
+                            "items": [{
+                                "order": {"id": 2, "ticker": "ASML_NL_EQ", "side": "SELL", "status": "FILLED"},
+                                "fill": {"id": 10, "quantity": -1.0, "price": 600.0, "filledAt": "2026-02-05T10:00:00Z"}
+                            }],
+                            "nextPagePath": null
+                        })
+                    }
+                }
+                "/api/v0/equity/history/transactions" => json!({
                     "items": [{"id": "tx1", "type": "INTEREST", "amount": 5.5, "currency": "EUR", "dateTime": "2026-02-01T00:00:00Z"}],
                     "nextPagePath": null
-                }))
-            }),
-        )
-        .route(
-            "/api/v0/equity/history/dividends",
-            get(|| async {
-                Json(json!({
+                }),
+                "/api/v0/equity/history/dividends" => json!({
                     "items": [{"id": "d1", "ticker": "ASML_NL_EQ", "amount": 10.5, "currency": "EUR", "paidOn": "2026-03-01T00:00:00Z"}],
                     "nextPagePath": null
-                }))
-            }),
-        )
+                }),
+                _ => json!({}),
+            };
+            Json(body).into_response()
+        }
+    })
 }
 
 #[tokio::test]
@@ -67,8 +78,10 @@ async fn syncs_holdings_transactions_and_dividends() {
 
     let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
     let addr = listener.local_addr().unwrap();
+    let cash_calls = Arc::new(AtomicUsize::new(0));
+    let app = mock_app(cash_calls.clone());
     tokio::spawn(async move {
-        axum::serve(listener, mock_app()).await.unwrap();
+        axum::serve(listener, app).await.unwrap();
     });
 
     std::env::set_var("DIVYIELD_DATA_DIR", dir.path());
@@ -91,12 +104,17 @@ async fn syncs_holdings_transactions_and_dividends() {
 
     assert!(outcome.success, "sync failed: {:?}", outcome.error);
     assert_eq!(outcome.holdings_count, 1);
-    assert_eq!(outcome.orders_count, 1);
+    assert_eq!(outcome.orders_count, 2, "both order pages are fetched");
     assert_eq!(outcome.transactions_count, 1);
     assert_eq!(outcome.dividends_count, 1);
     assert_eq!(outcome.account_currency, "EUR");
     assert_eq!(outcome.free_cash, 1000.0);
     assert_eq!(outcome.total_cash, 2500.0);
+    assert_eq!(
+        cash_calls.load(Ordering::SeqCst),
+        2,
+        "the 429 answer is retried"
+    );
 
     let conn = pool.get().unwrap();
 
@@ -127,6 +145,18 @@ async fn syncs_holdings_transactions_and_dividends() {
     assert_eq!(order.1, "BUY");
     assert_eq!(order.2, 2.0);
     assert_eq!(order.3, 1000.0);
+
+    // Second page: the sell fill.
+    let sell: (String, String, f64, f64) = conn
+        .query_row(
+            "SELECT ticker, type, quantity, amount FROM transactions WHERE external_id = 't212-fill-10'",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        )
+        .unwrap();
+    assert_eq!(sell.1, "SELL");
+    assert_eq!(sell.2, 1.0);
+    assert_eq!(sell.3, 600.0);
 
     // Cash transaction with interest in the type.
     let cash: (String, String, f64) = conn

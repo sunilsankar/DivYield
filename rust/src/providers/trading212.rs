@@ -12,7 +12,7 @@ const LIVE_BASE_URL: &str = "https://live.trading212.com";
 const DEMO_BASE_URL: &str = "https://demo.trading212.com";
 
 /// Explicit allowlist of permissible Trading 212 endpoints (read-only).
-const READ_ALLOWLIST: [&str; 12] = [
+pub const READ_ALLOWLIST: [&str; 12] = [
     "/api/v0/equity/account/info",
     "/api/v0/equity/account/summary",
     "/api/v0/equity/account/cash",
@@ -28,7 +28,7 @@ const READ_ALLOWLIST: [&str; 12] = [
 ];
 
 /// Explicit denylist of forbidden verbs/actions to prevent accidental mutation.
-const FORBIDDEN_OPERATIONS: [&str; 11] = [
+pub const FORBIDDEN_OPERATIONS: [&str; 11] = [
     "buy",
     "sell",
     "place_order",
