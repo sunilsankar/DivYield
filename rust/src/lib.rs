@@ -1,0 +1,143 @@
+pub mod config;
+pub mod csv;
+pub mod csv_data;
+pub mod db;
+pub mod error;
+pub mod round;
+pub mod routes;
+pub mod static_assets;
+
+use std::path::Path;
+
+use axum::http::{StatusCode, Uri};
+use axum::response::{IntoResponse, Response};
+use axum::routing::get;
+use axum::{Json, Router};
+use tokio::net::TcpListener;
+
+#[derive(Clone)]
+pub struct AppState {
+    pub db: db::DbPool,
+}
+
+pub fn build_router(db_path: &Path) -> Result<Router, Box<dyn std::error::Error>> {
+    let state = AppState {
+        db: db::pool(db_path)?,
+    };
+    Ok(router(state))
+}
+
+pub fn router(state: AppState) -> Router {
+    let prefix = config::API_V1_PREFIX;
+    Router::new()
+        .route(
+            &format!("{prefix}/health"),
+            get(routes::health::health),
+        )
+        .route(&format!("{prefix}/portfolio"), get(routes::portfolio::portfolio))
+        .route(&format!("{prefix}/holdings"), get(routes::portfolio::holdings))
+        .route(
+            &format!("{prefix}/transactions"),
+            get(routes::transactions::transactions),
+        )
+        .route(
+            &format!("{prefix}/dividends"),
+            get(routes::dividends::received_dividends),
+        )
+        .route(
+            &format!("{prefix}/dividends/expected"),
+            get(routes::dividends::expected_dividends),
+        )
+        .route(
+            &format!("{prefix}/calendar"),
+            get(routes::dividends::calendar),
+        )
+        .route(
+            &format!("{prefix}/preferences"),
+            get(routes::preferences::get_preferences).post(routes::preferences::update_preferences),
+        )
+        .route(
+            &format!("{prefix}/system/factory-reset"),
+            axum::routing::post(routes::system::factory_reset),
+        )
+        .route(
+            &format!("{prefix}/export/transactions"),
+            get(routes::export::export_transactions),
+        )
+        .route(
+            &format!("{prefix}/export/dividends"),
+            get(routes::export::export_dividends),
+        )
+        .route(
+            &format!("{prefix}/export/yahoo"),
+            get(routes::export::export_yahoo),
+        )
+        .route(
+            &format!("{prefix}/mappings"),
+            get(routes::mappings::list_mappings).post(routes::mappings::create_mapping),
+        )
+        .route(
+            &format!("{prefix}/mappings/{{mapping_id}}"),
+            axum::routing::delete(routes::mappings::delete_mapping),
+        )
+        .route(
+            &format!("{prefix}/data-tools/cash-interest"),
+            get(routes::data_tools::list_cash_interest),
+        )
+        .route(
+            &format!("{prefix}/data-tools/cash-interest/estimate"),
+            axum::routing::post(routes::data_tools::estimate_cash_interest),
+        )
+        .route(
+            &format!("{prefix}/data-tools/manual-holdings"),
+            axum::routing::post(routes::data_tools::manual_holding),
+        )
+        .route(
+            &format!("{prefix}/data-tools/manual-transactions"),
+            axum::routing::post(routes::data_tools::manual_transaction),
+        )
+        .route(
+            &format!("{prefix}/data-tools/export.csv"),
+            get(routes::data_tools::export_csv),
+        )
+        .route(
+            &format!("{prefix}/data-tools/import.csv"),
+            axum::routing::post(routes::data_tools::import_csv),
+        )
+        .fallback(fallback)
+        .with_state(state)
+}
+
+/// Binds the local API server; port 0 picks a free port.
+pub async fn bind(port: u16) -> Result<(TcpListener, Router), Box<dyn std::error::Error>> {
+    let router = build_router(&config::db_path())?;
+    let listener = TcpListener::bind(("127.0.0.1", port)).await?;
+    Ok((listener, router))
+}
+
+/// Serves the embedded React build; unknown paths fall back to index.html (SPA).
+async fn fallback(uri: Uri) -> Response {
+    let path = uri.path().trim_start_matches('/');
+
+    if path.starts_with("api/") {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(serde_json::json!({ "detail": "API route not found" })),
+        )
+            .into_response();
+    }
+
+    if !path.is_empty() {
+        if let Some(res) = static_assets::get(path) {
+            return res;
+        }
+    }
+
+    static_assets::get("index.html").unwrap_or_else(|| {
+        (
+            StatusCode::NOT_FOUND,
+            "frontend build missing from binary",
+        )
+            .into_response()
+    })
+}
