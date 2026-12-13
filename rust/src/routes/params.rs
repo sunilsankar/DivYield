@@ -46,6 +46,59 @@ impl Params {
         })]))
     }
 
+    /// An optional float parameter, reporting FastAPI's 422 error shape.
+    pub fn float(&self, key: &str) -> Result<Option<f64>, ApiError> {
+        let Some(raw) = self.get(key) else {
+            return Ok(None);
+        };
+        raw.trim()
+            .parse::<f64>()
+            .map(Some)
+            .map_err(|_| {
+                ApiError::validation(vec![json!({
+                    "type": "float_parsing",
+                    "loc": ["query", key],
+                    "msg": "Input should be a valid number, unable to parse string as a number",
+                    "input": raw,
+                })])
+            })
+    }
+
+    /// An optional float parameter with a lower bound.
+    pub fn float_min(&self, key: &str, min: f64) -> Result<Option<f64>, ApiError> {
+        let raw = self.get(key).unwrap_or_default();
+        let Some(value) = self.float(key)? else {
+            return Ok(None);
+        };
+        if value < min {
+            return Err(ApiError::validation(vec![json!({
+                "type": "greater_than_equal",
+                "loc": ["query", key],
+                "msg": format!("Input should be greater than or equal to {min}"),
+                "input": raw,
+                "ctx": { "ge": min },
+            })]));
+        }
+        Ok(Some(value))
+    }
+
+    /// An optional boolean parameter, reporting FastAPI's 422 error shape.
+    pub fn bool(&self, key: &str, default: bool) -> Result<bool, ApiError> {
+        let Some(raw) = self.get(key) else {
+            return Ok(default);
+        };
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "1" | "on" | "t" | "true" | "y" | "yes" => Ok(true),
+            "0" | "off" | "f" | "false" | "n" | "no" => Ok(false),
+            _ => Err(ApiError::validation(vec![json!({
+                "type": "bool_parsing",
+                "loc": ["query", key],
+                "msg": "Input should be a valid boolean, unable to interpret input",
+                "input": raw,
+            })])),
+        }
+    }
+
     /// An optional integer parameter, reporting FastAPI's 422 error shape.
     pub fn int(&self, key: &str) -> Result<Option<i64>, ApiError> {
         let Some(raw) = self.get(key) else {

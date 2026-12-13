@@ -190,6 +190,36 @@ pub fn setting_f64(conn: &Connection, key: &str, default: f64) -> f64 {
         .unwrap_or(default)
 }
 
+/// Stores a setting, replacing an existing value.
+pub fn set_setting(conn: &Connection, key: &str, value: &str) -> rusqlite::Result<()> {
+    conn.execute(
+        "INSERT INTO settings (key, value) VALUES (?, ?)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value;",
+        params![key, value],
+    )?;
+    Ok(())
+}
+
+/// Removes a setting.
+pub fn delete_setting(conn: &Connection, key: &str) -> rusqlite::Result<()> {
+    conn.execute("DELETE FROM settings WHERE key = ?;", params![key])?;
+    Ok(())
+}
+
+/// True when a sync lease is still held by a running job.
+pub fn is_sync_job_active(conn: &Connection) -> bool {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs_f64())
+        .unwrap_or(0.0);
+    conn.query_row(
+        "SELECT id FROM sync_jobs WHERE status = 'RUNNING' AND lease_expires_at > ? LIMIT 1;",
+        params![now],
+        |_| Ok(()),
+    )
+    .is_ok()
+}
+
 /// Clears all records and restores the default settings.
 pub fn reset_database(conn: &Connection) -> rusqlite::Result<()> {
     for table in [

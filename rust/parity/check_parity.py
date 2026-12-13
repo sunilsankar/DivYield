@@ -55,6 +55,18 @@ CASES = [
     ("GET", "/api/v1/data-tools/export.csv?dataset=holdings", None),
     ("GET", "/api/v1/data-tools/export.csv?dataset=transactions", None),
     ("GET", "/api/v1/data-tools/export.csv?dataset=dividends", None),
+    ("GET", "/api/v1/tax/rules", None),
+    ("GET", "/api/v1/tax/netherlands", None),
+    ("GET", "/api/v1/tax/netherlands?year=2024&has_fiscal_partner=true", None),
+    ("GET", "/api/v1/tax/netherlands?investments_override=100000&cash_override=5000", None),
+    ("GET", "/api/v1/tax/netherlands/export", None),
+    ("GET", "/api/v1/tax/netherlands/export?year=2026&has_fiscal_partner=true", None),
+    ("GET", "/api/v1/tax/summary", None),
+    ("GET", "/api/v1/tax/report", None),
+    ("GET", "/api/v1/security/status", None),
+    ("GET", "/api/v1/connections", None),
+    ("GET", "/api/v1/sync/status", None),
+    ("GET", "/api/v1/sync/settings", None),
     # write endpoints (both servers write to the same throwaway database)
     ("POST", "/api/v1/preferences", {"base_currency": "USD"}),
     ("POST", "/api/v1/mappings", {"trading212_ticker": "PARITY", "yahoo_ticker": "PARITY_Y"}),
@@ -96,6 +108,16 @@ CASES = [
         "annual_dividend,dividend_yield,payout_frequency\r\n"
         "PARITY2,Parity Two,2,10,12,24,EUR,Tech,1,0.5,Annual\r\n",
     ),
+    ("POST", "/api/v1/sync/settings", {"sync_frequency": "daily"}),
+    ("POST", "/api/v1/security/verify", {"password": "parity"}),
+    (
+        "POST",
+        "/api/v1/credentials/trading212",
+        {"api_key": "PARITYKEY0000", "api_secret": "paritysecret", "environment": "demo"},
+    ),
+    ("POST", "/api/v1/security/set", {"password": "parity", "current_password": "parity"}),
+    ("GET", "/api/v1/security/status", None),
+    ("POST", "/api/v1/security/remove", {"current_password": "parity"}),
 ]
 
 # Endpoints that must fail with the exact same status and body.
@@ -111,6 +133,15 @@ INVALID_ENDPOINTS = [
     ("POST", "/api/v1/data-tools/manual-holdings", {"ticker": "X", "quantity": 0, "average_price": 1}),
     ("POST", "/api/v1/data-tools/manual-transactions", {"type": "NOPE", "amount": 1}),
     ("POST_CSV", "/api/v1/data-tools/import.csv?dataset=holdings", "ticker,name\r\nX,Y\r\n"),
+    ("GET", "/api/v1/tax/netherlands?year=2023", None),
+    ("GET", "/api/v1/tax/netherlands?year=abc", None),
+    ("GET", "/api/v1/tax/netherlands?has_fiscal_partner=maybe", None),
+    ("GET", "/api/v1/tax/netherlands?investments_override=-5", None),
+    ("POST", "/api/v1/sync/settings", {"sync_frequency": "weekly"}),
+    ("POST", "/api/v1/security/verify", {}),
+    ("POST", "/api/v1/security/verify", {"password": ""}),
+    ("POST", "/api/v1/credentials/trading212", {"api_key": ""}),
+    ("POST", "/api/v1/credentials/trading212", {"api_key": "x", "environment": "sandbox"}),
 ]
 
 
@@ -181,12 +212,22 @@ def main() -> int:
     source_db = os.path.join(ROOT, "data", "divyield.db")
     if os.path.exists(source_db):
         shutil.copy(source_db, os.path.join(data_dir, "divyield.db"))
+    for name in (".secret.key", ".secrets.enc"):
+        source = os.path.join(ROOT, "data", name)
+        if os.path.exists(source):
+            shutil.copy(source, os.path.join(data_dir, name))
 
     env = {**os.environ, "DIVYIELD_DATA_DIR": data_dir}
+    # The null keyring backend makes Python use the same encrypted file as Rust.
+    python_env = {
+        **env,
+        "PYTHONPATH": os.path.join(ROOT, "backend"),
+        "PYTHON_KEYRING_BACKEND": "keyring.backends.null.Keyring",
+    }
     python_server = subprocess.Popen(
         [PYTHON, "-m", "uvicorn", "app.main:app", "--port", str(PY_PORT), "--log-level", "warning"],
         cwd=os.path.join(ROOT, "backend"),
-        env={**env, "PYTHONPATH": os.path.join(ROOT, "backend")},
+        env=python_env,
     )
     rust_server = subprocess.Popen(
         [RUST_BIN, "--server-only", "--port", str(RUST_PORT)],

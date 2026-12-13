@@ -22,6 +22,43 @@ pub fn req_str(body: &Value, field: &str) -> Result<String, ApiError> {
     }
 }
 
+/// Reads a required string field with a minimum length, FastAPI-style.
+pub fn req_str_min(body: &Value, field: &str, min_length: usize) -> Result<String, ApiError> {
+    let value = req_str(body, field)?;
+    if value.chars().count() < min_length {
+        return Err(ApiError::validation(vec![json!({
+            "type": "string_too_short",
+            "loc": ["body", field],
+            "msg": format!("String should have at least {min_length} character"),
+            "input": value,
+            "ctx": { "min_length": min_length },
+        })]));
+    }
+    Ok(value)
+}
+
+/// Reads an optional string field limited to a set of values, FastAPI-style.
+pub fn opt_pattern(
+    body: &Value,
+    field: &str,
+    allowed: &[&str],
+    pattern: &str,
+) -> Result<Option<String>, ApiError> {
+    let Some(value) = opt_str(body, field) else {
+        return Ok(None);
+    };
+    if allowed.contains(&value.as_str()) {
+        return Ok(Some(value));
+    }
+    Err(ApiError::validation(vec![json!({
+        "type": "string_pattern_mismatch",
+        "loc": ["body", field],
+        "msg": format!("String should match pattern '{pattern}'"),
+        "input": value,
+        "ctx": { "pattern": pattern },
+    })]))
+}
+
 /// Reads an optional string field; missing or null becomes None.
 pub fn opt_str(body: &Value, field: &str) -> Option<String> {
     match body.get(field) {

@@ -5,6 +5,7 @@ pub mod db;
 pub mod error;
 pub mod round;
 pub mod routes;
+pub mod secrets;
 pub mod static_assets;
 
 use std::path::Path;
@@ -103,6 +104,47 @@ pub fn router(state: AppState) -> Router {
         .route(
             &format!("{prefix}/data-tools/import.csv"),
             axum::routing::post(routes::data_tools::import_csv),
+        )
+        .route(&format!("{prefix}/tax/rules"), get(routes::tax::rules))
+        .route(
+            &format!("{prefix}/tax/netherlands"),
+            get(routes::tax::netherlands),
+        )
+        .route(
+            &format!("{prefix}/tax/netherlands/export"),
+            get(routes::tax::export),
+        )
+        .route(&format!("{prefix}/tax/summary"), get(routes::tax::summary))
+        .route(&format!("{prefix}/tax/report"), get(routes::tax::report))
+        .route(
+            &format!("{prefix}/security/status"),
+            get(routes::security::status),
+        )
+        .route(
+            &format!("{prefix}/security/verify"),
+            axum::routing::post(routes::security::verify),
+        )
+        .route(
+            &format!("{prefix}/security/set"),
+            axum::routing::post(routes::security::set),
+        )
+        .route(
+            &format!("{prefix}/security/remove"),
+            axum::routing::post(routes::security::remove),
+        )
+        .route(
+            &format!("{prefix}/connections"),
+            get(routes::credentials::connections),
+        )
+        .route(
+            &format!("{prefix}/credentials/trading212"),
+            axum::routing::post(routes::credentials::save_credentials)
+                .delete(routes::credentials::delete_credentials),
+        )
+        .route(&format!("{prefix}/sync/status"), get(routes::sync::status))
+        .route(
+            &format!("{prefix}/sync/settings"),
+            get(routes::sync::get_settings).post(routes::sync::update_settings),
         )
         .fallback(fallback)
         .with_state(state)
