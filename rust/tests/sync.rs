@@ -28,6 +28,7 @@ async fn sync_without_credentials_reports_not_configured() {
     let dir = tempfile::tempdir().unwrap();
     // Point the secret store at an empty directory: no Trading 212 credentials.
     std::env::set_var("DIVYIELD_DATA_DIR", dir.path());
+    std::env::set_var("DIVYIELD_NO_KEYRING", "1");
 
     let db_path = dir.path().join("divyield.db");
     let app = divyield::build_router(&db_path).unwrap();
@@ -50,6 +51,7 @@ async fn sync_without_credentials_reports_not_configured() {
 async fn testing_credentials_without_credentials_is_a_400() {
     let dir = tempfile::tempdir().unwrap();
     std::env::set_var("DIVYIELD_DATA_DIR", dir.path());
+    std::env::set_var("DIVYIELD_NO_KEYRING", "1");
 
     let db_path = dir.path().join("divyield.db");
     let app = divyield::build_router(&db_path).unwrap();
@@ -66,6 +68,7 @@ async fn testing_credentials_without_credentials_is_a_400() {
 async fn sync_status_is_idle_when_nothing_runs() {
     let dir = tempfile::tempdir().unwrap();
     std::env::set_var("DIVYIELD_DATA_DIR", dir.path());
+    std::env::set_var("DIVYIELD_NO_KEYRING", "1");
 
     let db_path = dir.path().join("divyield.db");
     let app = divyield::build_router(&db_path).unwrap();

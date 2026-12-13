@@ -93,6 +93,58 @@ jobs:
         working-directory: ./frontend
         run: npx tsc --noEmit
 
+  rust-test:
+    name: Test Suites (Rust)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libssl-dev
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: "npm"
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Build Frontend
+        working-directory: ./frontend
+        run: |
+          npm ci
+          npm run build
+
+      - name: Run Rust Tests
+        working-directory: ./rust
+        run: cargo test --all-targets
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Install Python Dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r backend/requirements.txt
+
+      - name: Compare the Rust API against the Python API
+        run: |
+          cd rust
+          cargo build
+          cd ..
+          python rust/parity/check_parity.py
+
   build-desktop:
     name: Build & Release Desktop (${{ matrix.platform }})
     runs-on: ${{ matrix.os }}
@@ -105,90 +157,51 @@ jobs:
           - os: windows-latest
             platform: windows-x64
             artifact_name: DivYield-Windows.msi
+          - os: macos-latest
+            platform: macos-universal
+            artifact_name: DivYield-macOS-universal.dmg
 
     steps:
       - uses: actions/checkout@v4
-      
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.platform == 'macos-universal' && 'aarch64-apple-darwin,x86_64-apple-darwin' || 'x86_64-pc-windows-msvc' }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
           node-version: "24"
           cache: "npm"
           cache-dependency-path: frontend/package-lock.json
-          
+
       - name: Build Frontend
         working-directory: ./frontend
         run: |
           npm ci
           npm run build
-          
-      - name: Setup Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-          cache: "pip"
-          
-      - name: Install Python Dependencies
+
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
+        run: sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+
+      - name: Build Desktop App (Tauri)
+        working-directory: ./rust
+        run: ../frontend/node_modules/.bin/tauri build ${{ matrix.platform == 'macos-universal' && '--target universal-apple-darwin' || '' }}
+
+      - name: Rename Release Artifacts
+        shell: bash
         run: |
-          python -m pip install --upgrade pip
-          pip install -r backend/requirements.txt
-          pip install pyinstaller
-          
-      - name: Build with PyInstaller
-        run: pyinstaller DivYield.spec --clean
-        
-      - name: Build Windows MSI (WiX Toolset)
-        if: runner.os == 'Windows'
-        shell: powershell
-        run: |
-          # 1. Create self-signed code-signing certificate for binary authenticity
-          $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject "CN=DivYield, O=DivYield" -CertStoreLocation Cert:\CurrentUser\My -NotAfter (Get-Date).AddYears(5)
-          $certPassword = ConvertTo-SecureString -String "DivYieldSigningKey2026" -Force -AsPlainText
-          $certPath = "$pwd\DivYieldCert.pfx"
-          Export-PfxCertificate -Cert $cert -FilePath $certPath -Password $certPassword
-
-          # Locate signtool in Windows SDK
-          $signtool = (Get-ChildItem -Path "C:\Program Files (x86)\Windows Kits" -Filter signtool.exe -Recurse -ErrorAction SilentlyContinue | Where-Object { $_.FullName -like "*x64*" } | Select-Object -First 1).FullName
-          if (-not $signtool) {
-              $signtool = (Get-ChildItem -Path "C:\Program Files (x86)\Windows Kits" -Filter signtool.exe -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1).FullName
-          }
-
-          if ($signtool -and (Test-Path "dist\DivYield\DivYield.exe")) {
-              Write-Host "Signing DivYield.exe with $signtool..."
-              & $signtool sign /f $certPath /p "DivYieldSigningKey2026" /fd SHA256 "dist\DivYield\DivYield.exe"
-          }
-
-          # 2. Ensure WiX toolset is in PATH
-          $wixPath = "C:\Program Files (x86)\WiX Toolset v3.11\bin"
-          if (Test-Path $wixPath) {
-              $env:PATH = "$wixPath;$env:PATH"
-          } else {
-              choco install wixtoolset -y
-              $env:PATH = "C:\Program Files (x86)\WiX Toolset v3.11\bin;$env:PATH"
-          }
-
-          # 3. Harvest files from PyInstaller dist
-          heat dir "dist\DivYield" -cg DivYieldComponents -dr INSTALLFOLDER -scom -sreg -srd -var var.SourceDir -gg -out "dist\HarvestedComponents.wxs"
-
-          # 4. Compile WiX sources
-          candle -dSourceDir="dist\DivYield" -out "dist\" wix\Product.wxs dist\HarvestedComponents.wxs
-
-          # 5. Link MSI installer with WixUI_InstallDir dialogs
-          light -ext WixUIExtension -sice:ICE38 -sice:ICE43 -sice:ICE69 -sice:ICE91 -out "DivYield-Windows.msi" dist\Product.wixobj dist\HarvestedComponents.wixobj
-
-          # 6. Sign the MSI installer
-          if ($signtool -and (Test-Path "DivYield-Windows.msi")) {
-              Write-Host "Signing DivYield-Windows.msi with $signtool..."
-              & $signtool sign /f $certPath /p "DivYieldSigningKey2026" /fd SHA256 "DivYield-Windows.msi"
-          }
-
-          # Clean up certificate file
-          if (Test-Path $certPath) {
-              Remove-Item -Force $certPath
-          }
-
-          # Also create portable zip archive as optional backup
-          Compress-Archive -Path dist/DivYield/* -DestinationPath DivYield-Windows.zip
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            mv rust/target/release/bundle/msi/*.msi DivYield-Windows.msi || true
+          else
+            mv rust/target/release/bundle/dmg/*.dmg DivYield-macOS-universal.dmg || true
+          fi
+          ls -la *.msi *.dmg 2>/dev/null || true
 
       - name: Upload Desktop Release Assets
         uses: actions/upload-artifact@v4
@@ -196,7 +209,8 @@ jobs:
           name: release-desktop-${{ matrix.platform }}
           path: |
             DivYield-Windows.msi
-            DivYield-Windows.zip
+            DivYield-macOS-universal.dmg
+          if-no-files-found: error
 
 
   build-android:

@@ -21,7 +21,8 @@ from typing import Any
 import httpx
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-PYTHON = os.path.join(ROOT, "backend", ".venv", "bin", "python")
+# Use the interpreter that runs this script so it works in CI and locally.
+PYTHON = sys.executable
 RUST_BIN = os.path.join(ROOT, "rust", "target", "debug", "divyield")
 PY_PORT = 8124
 RUST_PORT = 8125
@@ -239,7 +240,7 @@ def main() -> int:
         if os.path.exists(source):
             shutil.copy(source, os.path.join(data_dir, name))
 
-    env = {**os.environ, "DIVYIELD_DATA_DIR": data_dir}
+    env = {**os.environ, "DIVYIELD_DATA_DIR": data_dir, "DIVYIELD_NO_KEYRING": "1"}
     # The null keyring backend makes Python use the same encrypted file as Rust.
     python_env = {
         **env,

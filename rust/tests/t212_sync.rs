@@ -1,0 +1,193 @@
+//! Trading 212 sync against a mock server (port of the Python sync tests).
+
+use axum::routing::get;
+use axum::{Json, Router};
+use serde_json::json;
+use tokio::net::TcpListener;
+
+fn mock_app() -> Router {
+    Router::new()
+        .route(
+            "/api/v0/equity/account/cash",
+            get(|| async {
+                Json(json!({"free": 1000.0, "total": 2500.0, "ppl": 120.0, "currency": "EUR"}))
+            }),
+        )
+        .route(
+            "/api/v0/equity/account/summary",
+            get(|| async { Json(json!({"currency": "EUR", "ppl": 120.0})) }),
+        )
+        .route(
+            "/api/v0/equity/metadata/instruments",
+            get(|| async {
+                Json(json!([{"ticker": "ASML_NL_EQ", "name": "ASML Holding", "currencyCode": "EUR", "isin": "NL0010273215"}]))
+            }),
+        )
+        .route(
+            "/api/v0/equity/portfolio",
+            get(|| async {
+                Json(json!([{"ticker": "ASML_NL_EQ", "quantity": 2.0, "averagePrice": 500.0, "currentPrice": 600.0, "ppl": 200.0, "fxPpl": 0.0}]))
+            }),
+        )
+        .route(
+            "/api/v0/equity/history/orders",
+            get(|| async {
+                Json(json!({
+                    "items": [{
+                        "order": {"id": 1, "ticker": "ASML_NL_EQ", "side": "BUY", "status": "FILLED"},
+                        "fill": {"id": 9, "quantity": 2.0, "price": 500.0, "filledAt": "2026-01-05T10:00:00Z"}
+                    }],
+                    "nextPagePath": null
+                }))
+            }),
+        )
+        .route(
+            "/api/v0/equity/history/transactions",
+            get(|| async {
+                Json(json!({
+                    "items": [{"id": "tx1", "type": "INTEREST", "amount": 5.5, "currency": "EUR", "dateTime": "2026-02-01T00:00:00Z"}],
+                    "nextPagePath": null
+                }))
+            }),
+        )
+        .route(
+            "/api/v0/equity/history/dividends",
+            get(|| async {
+                Json(json!({
+                    "items": [{"id": "d1", "ticker": "ASML_NL_EQ", "amount": 10.5, "currency": "EUR", "paidOn": "2026-03-01T00:00:00Z"}],
+                    "nextPagePath": null
+                }))
+            }),
+        )
+}
+
+#[tokio::test]
+async fn syncs_holdings_transactions_and_dividends() {
+    let dir = tempfile::tempdir().unwrap();
+
+    let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        axum::serve(listener, mock_app()).await.unwrap();
+    });
+
+    std::env::set_var("DIVYIELD_DATA_DIR", dir.path());
+    std::env::set_var("DIVYIELD_NO_KEYRING", "1");
+    std::env::set_var("DIVYIELD_T212_BASE_URL", format!("http://{addr}"));
+    divyield::secrets::save_trading212_credentials("test-key", Some("test-secret"), "live");
+
+    let pool = divyield::db::pool(&dir.path().join("divyield.db")).unwrap();
+    {
+        let conn = pool.get().unwrap();
+        conn.execute(
+            "INSERT INTO holdings (provider, external_id, ticker, name, currency, quantity, average_price, current_price, market_value, updated_at)
+             VALUES ('trading212', 'OLD_NL_EQ', 'OLD', 'Old position', 'EUR', 1.0, 10.0, 10.0, 10.0, '2026-01-01T00:00:00+00:00')",
+            [],
+        )
+        .unwrap();
+    }
+    let mut progress = |_step: usize, _total: usize, _msg: &str| {};
+    let outcome = divyield::services::t212_sync::sync_trading212(&pool, &mut progress).await;
+
+    assert!(outcome.success, "sync failed: {:?}", outcome.error);
+    assert_eq!(outcome.holdings_count, 1);
+    assert_eq!(outcome.orders_count, 1);
+    assert_eq!(outcome.transactions_count, 1);
+    assert_eq!(outcome.dividends_count, 1);
+    assert_eq!(outcome.account_currency, "EUR");
+    assert_eq!(outcome.free_cash, 1000.0);
+    assert_eq!(outcome.total_cash, 2500.0);
+
+    let conn = pool.get().unwrap();
+
+    // Holdings: ticker trimmed at the "_", market value = qty * price * fx.
+    let holding: (String, String, f64, f64, f64, String) = conn
+        .query_row(
+            "SELECT ticker, name, quantity, current_price, market_value, currency FROM holdings WHERE external_id = 'ASML_NL_EQ'",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)),
+        )
+        .unwrap();
+    assert_eq!(holding.0, "ASML");
+    assert_eq!(holding.1, "ASML Holding");
+    assert_eq!(holding.2, 2.0);
+    assert_eq!(holding.3, 600.0);
+    assert_eq!(holding.4, 1200.0);
+    assert_eq!(holding.5, "EUR");
+
+    // Order: keyed by fill id.
+    let order: (String, String, f64, f64) = conn
+        .query_row(
+            "SELECT ticker, type, quantity, amount FROM transactions WHERE external_id = 't212-fill-9'",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        )
+        .unwrap();
+    assert_eq!(order.0, "ASML");
+    assert_eq!(order.1, "BUY");
+    assert_eq!(order.2, 2.0);
+    assert_eq!(order.3, 1000.0);
+
+    // Cash transaction with interest in the type.
+    let cash: (String, String, f64) = conn
+        .query_row(
+            "SELECT type, currency, amount FROM transactions WHERE external_id = 't212-tx-tx1'",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .unwrap();
+    assert_eq!(cash.0, "INTEREST");
+    assert_eq!(cash.1, "EUR");
+    assert_eq!(cash.2, 5.5);
+
+    // Dividend: date truncated to the day, status RECEIVED.
+    let div: (String, String, f64, String, String) = conn
+        .query_row(
+            "SELECT ticker, payment_date, amount, status, source FROM dividend_events WHERE external_id = 't212-div-d1'",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+        )
+        .unwrap();
+    assert_eq!(div.0, "ASML");
+    assert_eq!(div.1, "2026-03-01");
+    assert_eq!(div.2, 10.5);
+    assert_eq!(div.3, "RECEIVED");
+    assert_eq!(div.4, "TRADING212");
+
+    // Settings written by the sync.
+    assert_eq!(divyield::db::setting(&conn, "account_currency", ""), "EUR");
+    assert_eq!(
+        divyield::db::setting(&conn, "account_currency_source", ""),
+        "trading212"
+    );
+    assert_eq!(
+        divyield::db::setting(&conn, "account_free_cash", ""),
+        "1000.0"
+    );
+    assert_eq!(
+        divyield::db::setting(&conn, "trading212_sync_status", ""),
+        "connected"
+    );
+    assert!(!divyield::db::setting(&conn, "trading212_last_synced", "").is_empty());
+
+    // Positions that left the portfolio are dropped.
+    let stale: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM holdings WHERE external_id = 'OLD_NL_EQ'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(stale, 0);
+    let remaining: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM holdings WHERE provider = 'trading212'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(remaining, 1);
+}
+
+// A second test would race on the process-wide DIVYIELD_DATA_DIR, so the
+// stale-position case lives in the same test as the happy path.

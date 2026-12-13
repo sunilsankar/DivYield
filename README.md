@@ -136,8 +136,8 @@ DivYield requires an **API Key** and **API Secret** generated from your Trading 
 ┌────────────────────────────────────────────────────────┐
 │               DivYield Client Interfaces               │
 ├──────────────────────────┬─────────────────────────────┤
-│   Desktop (pywebview)    │    Mobile (React Native)    │
-│   FastAPI + React 19     │    Expo SDK 57 + SQLite     │
+│   Desktop (Tauri + Rust) │    Mobile (React Native)    │
+│   Axum + React 19        │    Expo SDK 57 + SQLite     │
 └────────────┬─────────────┴──────────────┬──────────────┘
              │                            │
    HTTP Read-Only Requests        Native API Requests
@@ -145,15 +145,15 @@ DivYield requires an **API Key** and **API Secret** generated from your Trading 
 ┌────────────────────────────────────────────────────────┐
 │                 External Providers                     │
 ├────────────────────────────┬───────────────────────────┤
-│  Trading 212 API (v0)      │  Yahoo Finance (yfinance) │
-│  Read-Only Allowlist       │  Rate-Limited (3 req/s)   │
+│  Trading 212 API (v0)      │  Yahoo Finance (chart +   │
+│  Read-Only Allowlist       │  search endpoints, 3 req/s)│
 └────────────────────────────┴───────────────────────────┘
 ```
 
 - **Desktop & Web**:
   - **Frontend**: Vite, React 19, TypeScript, Tailwind CSS v4, Recharts, Lucide Icons.
-  - **Backend**: FastAPI, Python 3.11+, SQLite (WAL mode), Pydantic v2, HTTPX, `keyring`, `yfinance`.
-  - **Packaging**: PyInstaller + `pywebview` for desktop, WiX Toolset v3 for Windows MSI installer.
+  - **Backend**: Rust 2021, `axum`, `tokio`, `rusqlite` (bundled SQLite, WAL mode), `reqwest`, `keyring`.
+  - **Packaging**: Tauri v2 for the desktop shell and the Windows MSI / macOS DMG installers.
 - **Mobile**:
   - **Framework**: React Native 0.86, Expo SDK 57, TypeScript, Material Design 3.
   - **Persistence**: `expo-sqlite` (local on-device database), `expo-secure-store` (hardware keychain).
@@ -168,17 +168,12 @@ git clone https://github.com/sunilsankar/DivYield.git
 cd DivYield
 ```
 
-### 2. Backend Setup
+### 2. Backend Setup (Rust)
 ```bash
-cd backend
-python3 -m venv .venv
-source .venv/bin/activate  # On Windows: .venv\Scripts\activate
-pip install -r requirements.txt
-
-# Run migrations and launch server
-uvicorn app.main:app --reload --port 8000
+cd rust
+cargo run --release -- --port 8000
 ```
-API documentation will be accessible at `http://localhost:8000/docs`.
+The API is served at `http://127.0.0.1:8000` and the built React app at the same origin.
 
 ### 3. Frontend Setup
 In a new terminal:
@@ -187,16 +182,16 @@ cd frontend
 npm install
 npm run dev
 ```
-The web dashboard will be available at `http://localhost:5173`.
+The web dashboard will be available at `http://localhost:5173` (Vite proxies `/api` to `127.0.0.1:8000`).
 
 ### 4. Native Desktop Runner
-To run the packaged borderless desktop app locally:
+To run the packaged desktop app locally:
 ```bash
 # Build frontend first
 cd frontend && npm run build && cd ..
 
-# Launch desktop app
-python desktop.py
+# Launch desktop app (window + local API)
+cd rust && cargo run --release
 ```
 
 ### 5. Mobile App Setup (Expo)
@@ -213,14 +208,14 @@ npx expo start
 DivYield includes test suites verifying read-only enforcement, calculation accuracy, and API contracts.
 
 ```bash
-# Backend pytest suite (68 tests)
-pytest backend/tests
+# Rust backend test suite
+cargo test --manifest-path rust/Cargo.toml
+
+# API parity harness: boots the Python and Rust backends on one database and diffs the JSON
+python rust/parity/check_parity.py
 
 # Frontend vitest suite (15 tests)
 npm --prefix frontend test -- --run
-
-# Security SAST Scan
-bandit -r backend/app/ -ll
 ```
 
 ---
@@ -231,7 +226,18 @@ bandit -r backend/app/ -ll
 DivYield/
 ├── .github/workflows/       # CI/CD: Automated Windows and Android release pipeline
 ├── assets/                  # Brand SVG, PNG, ICO, and ICNS assets
-├── backend/
+├── rust/                    # Rust backend + Tauri desktop shell
+│   ├── src/
+│   │   ├── main.rs          # CLI entrypoint (--port, --server-only, --worker-once)
+│   │   ├── lib.rs           # Axum router (/api/v1) and embedded SPA serving
+│   │   ├── db.rs            # SQLite WAL schema, settings and sync-job lease
+│   │   ├── providers/       # Trading 212 read-only provider & allowlist
+│   │   ├── services/        # Sync orchestrator, Yahoo enrichment, tax, scheduler
+│   │   ├── routes/          # API v1 routes (portfolio, dividends, analytics, ...)
+│   │   └── yahoo.rs         # Yahoo chart/search client with rate limiting
+│   ├── tests/               # Rust integration tests
+│   └── parity/              # Python-vs-Rust API parity harness
+├── backend/                 # Legacy Python backend (reference during the port)
 │   ├── app/
 │   │   ├── main.py          # FastAPI application & static file router
 │   │   ├── config.py        # Environment & platform-aware paths

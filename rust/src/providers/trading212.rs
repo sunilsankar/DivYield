@@ -57,11 +57,18 @@ impl Trading212Client {
         let api_key = api_key.trim().to_string();
         let api_secret = api_secret.map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
         let environment = environment.trim().to_lowercase();
-        let base_host = if environment == "demo" {
-            DEMO_BASE_URL.to_string()
-        } else {
-            LIVE_BASE_URL.to_string()
-        };
+        // shortcut: env override exists for the mock-server tests; drop it when the
+        // provider talks only to the real host.
+        let base_host = std::env::var("DIVYIELD_T212_BASE_URL")
+            .ok()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| {
+                if environment == "demo" {
+                    DEMO_BASE_URL.to_string()
+                } else {
+                    LIVE_BASE_URL.to_string()
+                }
+            });
         Self {
             client: reqwest::Client::builder()
                 .timeout(Duration::from_secs(12))
