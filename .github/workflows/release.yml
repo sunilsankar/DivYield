@@ -149,10 +149,13 @@ jobs:
       - name: Rename Release Artifacts
         shell: bash
         run: |
+          # The macOS build uses --target universal-apple-darwin, so its bundle
+          # lands under target/<triple>/release/bundle; the Windows one uses
+          # target/release/bundle. Search for both.
           if [ "${{ runner.os }}" = "Windows" ]; then
-            mv rust/target/release/bundle/msi/*.msi DivYield-Windows.msi || true
+            find rust/target -path '*bundle/msi/*.msi' -exec mv {} DivYield-Windows.msi \;
           else
-            mv rust/target/release/bundle/dmg/*.dmg DivYield-macOS-universal.dmg || true
+            find rust/target -path '*bundle/dmg/*.dmg' -exec mv {} DivYield-macOS-universal.dmg \;
           fi
           ls -la *.msi *.dmg 2>/dev/null || true
 
@@ -220,7 +223,8 @@ jobs:
   publish-release:
     name: Publish GitHub Release
     needs: [build-desktop, build-android]
-    if: startsWith(github.ref, 'refs/tags/')
+    # A failing Android build must not block the desktop release.
+    if: always() && startsWith(github.ref, 'refs/tags/') && needs.build-desktop.result == 'success'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -237,4 +241,5 @@ jobs:
         with:
           name: DivYield ${{ github.ref_name }}
           prerelease: true
+          generate_release_notes: true
           files: release-assets/*

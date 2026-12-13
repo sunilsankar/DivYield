@@ -1,6 +1,6 @@
 [package]
 name = "divyield"
-version = "0.8.0"
+version = "0.9.0-alpha"
 edition = "2021"
 description = "DivYield backend and desktop shell"
 
