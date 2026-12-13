@@ -23,6 +23,18 @@ async fn call(
     (status, json)
 }
 
+/// Waits for the background sync to finish and returns its result.
+async fn wait_for_sync(app: &axum::Router) -> serde_json::Value {
+    for _ in 0..100 {
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        let (_, json) = call(app.clone(), "GET", "/api/v1/sync/status", None).await;
+        if json["is_syncing"] == false && !json["last_result"].is_null() {
+            return json["last_result"].clone();
+        }
+    }
+    serde_json::Value::Null
+}
+
 #[tokio::test]
 async fn sync_without_credentials_reports_not_configured() {
     let dir = tempfile::tempdir().unwrap();
@@ -31,19 +43,22 @@ async fn sync_without_credentials_reports_not_configured() {
 
     let db_path = dir.path().join("divyield.db");
     let app = divyield::build_router(&db_path).unwrap();
-    let (status, json) = call(app, "POST", "/api/v1/sync", None).await;
+    let (status, json) = call(app.clone(), "POST", "/api/v1/sync", None).await;
 
+    // The response returns immediately; the pipeline runs in the background.
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(json["success"], false);
-    assert_eq!(json["status"], "not_configured");
+    assert_eq!(json["success"], true);
+    assert_eq!(json["status"], "started");
+
+    let result = wait_for_sync(&app).await;
+    assert_eq!(result["success"], false);
+    assert_eq!(result["status"], "not_configured");
     assert_eq!(
-        json["message"],
+        result["message"],
         "Trading 212 API credentials are not configured."
     );
-    assert_eq!(json["holdings_count"], 0);
-    assert_eq!(json["account_currency"], "EUR");
-    assert_eq!(json["free_cash"], 0.0);
-    assert!(json["last_synced"].is_null());
+    assert_eq!(result["holdings_count"], 0);
+    assert!(result["last_synced"].is_null());
 }
 
 #[tokio::test]

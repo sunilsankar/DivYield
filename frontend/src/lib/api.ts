@@ -182,6 +182,7 @@ export async function fetchSyncStatus(): Promise<{
   current_step?: number;
   total_steps?: number;
   step_message?: string | null;
+  last_result?: SyncResult | null;
 }> {
   const res = await fetch(`${API_BASE}/sync/status`);
   if (!res.ok) {

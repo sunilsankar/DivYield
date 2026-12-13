@@ -3,6 +3,7 @@
 //! Coordinates the Trading 212 read-only sync and the Yahoo Finance enrichment
 //! into one idempotent run, guarded by an in-process lock and a SQLite lease.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use chrono::{SecondsFormat, Utc};
@@ -25,6 +26,8 @@ pub struct SyncProgress {
 pub struct SyncState {
     pub progress: Mutex<SyncProgress>,
     pub lock: tokio::sync::Mutex<()>,
+    running: AtomicBool,
+    last_result: Mutex<Option<Value>>,
 }
 
 impl SyncState {
@@ -36,7 +39,32 @@ impl SyncState {
                 step_message: None,
             }),
             lock: tokio::sync::Mutex::new(()),
+            running: AtomicBool::new(false),
+            last_result: Mutex::new(None),
         }
+    }
+
+    /// Claim the sync slot. False when a sync is already running.
+    pub fn begin(&self) -> bool {
+        !self.running.swap(true, Ordering::SeqCst)
+    }
+
+    /// True while a sync is in flight.
+    pub fn is_running(&self) -> bool {
+        self.running.load(Ordering::SeqCst)
+    }
+
+    /// Release the slot and remember the outcome for the UI.
+    pub fn finish(&self, result: &Value) {
+        if let Ok(mut last) = self.last_result.lock() {
+            *last = Some(result.clone());
+        }
+        self.running.store(false, Ordering::SeqCst);
+    }
+
+    /// The result of the last finished sync, if any.
+    pub fn last_result(&self) -> Option<Value> {
+        self.last_result.lock().ok().and_then(|last| last.clone())
     }
 
     pub fn snapshot(&self) -> SyncProgress {
@@ -60,8 +88,42 @@ impl SyncState {
     }
 }
 
+/// Spawn the pipeline in the background. False when a sync is already running.
+///
+/// The running flag is claimed synchronously, so the caller can report
+/// "started" without the risk of a status poll racing the worker.
+pub fn spawn_sync(pool: &DbPool, state: &Arc<SyncState>, source: &'static str) -> bool {
+    if !state.begin() {
+        return false;
+    }
+    let pool = pool.clone();
+    let state = state.clone();
+    tokio::spawn(async move {
+        let result = run_pipeline(&pool, &state, source).await;
+        state.finish(&result);
+    });
+    true
+}
+
 /// Execute the full synchronization pipeline.
+///
+/// The pipeline owns the "running" flag so a caller can await it without
+/// holding an HTTP connection open for the whole run.
 pub async fn run_combined_sync(pool: &DbPool, state: &Arc<SyncState>, source: &str) -> Value {
+    if !state.begin() {
+        return json!({
+            "success": false,
+            "status": "already_running",
+            "message": "A synchronization job is already actively running.",
+            "error": "concurrent_sync_blocked",
+        });
+    }
+    let result = run_pipeline(pool, state, source).await;
+    state.finish(&result);
+    result
+}
+
+async fn run_pipeline(pool: &DbPool, state: &Arc<SyncState>, source: &str) -> Value {
     // Guard: in-process lock first, then the SQLite lease for other processes.
     let guard = match state.lock.try_lock() {
         Ok(g) => g,
@@ -139,8 +201,9 @@ pub async fn run_combined_sync(pool: &DbPool, state: &Arc<SyncState>, source: &s
             8,
             "Enriching holdings & projecting upcoming dividends via Yahoo Finance...",
         );
-        let mut progress = |step: usize, total: usize, message: &str| {
-            state.update(step, total, message)
+        let mut progress = |_step: usize, _total: usize, message: &str| {
+            // The enrichment is the last pipeline step: keep the step number.
+            state.update(8, 8, message)
         };
         let res = enrich_portfolio(pool, &mut progress).await;
         enriched_count = res.enriched_count;

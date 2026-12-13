@@ -87,11 +87,23 @@ async fn an_active_sync_lease_blocks_a_second_run() {
     assert!(divyield::db::is_sync_job_active(&conn));
 
     let app = divyield::build_router(&db_path).unwrap();
-    let (status, json) = post(app, "/api/v1/sync", serde_json::json!({})).await;
+    let (status, _json) = post(app.clone(), "/api/v1/sync", serde_json::json!({})).await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(json["success"], false);
-    assert_eq!(json["status"], "already_running");
-    assert_eq!(json["error"], "concurrent_sync_blocked");
+
+    // The lease check happens in the background worker. The lease is still
+    // held here, so `is_syncing` stays true - wait for the result instead.
+    let mut result = serde_json::Value::Null;
+    for _ in 0..100 {
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        let (_, status_json) = get(app.clone(), "/api/v1/sync/status").await;
+        if !status_json["last_result"].is_null() {
+            result = status_json["last_result"].clone();
+            break;
+        }
+    }
+    assert_eq!(result["success"], false);
+    assert_eq!(result["status"], "already_running");
+    assert_eq!(result["error"], "concurrent_sync_blocked");
 
     divyield::db::release_sync_job(&conn, job_id, "COMPLETED", None);
     assert!(!divyield::db::is_sync_job_active(&conn));

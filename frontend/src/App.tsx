@@ -29,6 +29,7 @@ import {
   HoldingItem,
   ApiDividendItem,
   UpdateCheckResult,
+  SyncResult,
 } from "./types";
 import {
   fetchConnections,
@@ -395,7 +396,7 @@ export function App() {
       if (res.update_available) {
         setNotification(`Update available: ${res.latest_version}. Check the banner above to download.`);
       } else {
-        const latest = res.latest_version || (health?.version ? `v${health.version}` : "v0.9.0-alpha");
+        const latest = res.latest_version || (health?.version ? `v${health.version}` : "v0.9.0-alpha2");
         setNotification(`DivYield is up to date (latest tag: ${latest}).`);
       }
     } catch (err: unknown) {
@@ -417,41 +418,53 @@ export function App() {
     });
     setNotification(null);
 
-    // Poll sync progress every 1s while sync is running
-    const pollInterval = window.setInterval(async () => {
-      try {
-        const status = await fetchSyncStatus();
-        if (status.is_syncing && status.current_step && status.total_steps) {
-          setSyncProgress({
-            currentStep: status.current_step,
-            totalSteps: status.total_steps,
-            stepMessage: status.step_message || "Synchronizing...",
-          });
-        }
-      } catch {
-        // ignore polling errors during sync
-      }
-    }, 1000);
-
     try {
       const res = await triggerSync();
-      if (res.success) {
+      if (!res.success) {
+        setNotification(`Sync notice: ${res.error || res.message || "Sync notice"}`);
+        return;
+      }
+
+      // The sync runs in the background; poll until it reports back.
+      const deadline = Date.now() + 15 * 60 * 1000;
+      let result: SyncResult | null = null;
+      while (Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+        const status = await fetchSyncStatus();
+        if (status.is_syncing) {
+          if (status.current_step && status.total_steps) {
+            setSyncProgress({
+              currentStep: status.current_step,
+              totalSteps: status.total_steps,
+              stepMessage: status.step_message || "Synchronizing...",
+            });
+          }
+        } else {
+          result = status.last_result ?? null;
+          break;
+        }
+      }
+
+      if (!result) {
+        setNotification("Sync is still running in the background. Check the sync status.");
+        return;
+      }
+      if (result.success) {
         setNotification(
-          res.message ||
-            `Sync complete! ${res.holdings_count ?? 0} holdings, ${res.dividends_count ?? 0} received dividends synced from Trading 212.`
+          result.message ||
+            `Sync complete! ${result.holdings_count ?? 0} holdings, ${result.dividends_count ?? 0} received dividends synced from Trading 212.`
         );
         const now = new Date();
         setLastSyncedText(`Today, ${now.getHours()}:${String(now.getMinutes()).padStart(2, "0")}`);
         await Promise.all([loadLiveData(), loadConnections()]);
       } else {
-        const msg = res.error || res.message || "Sync notice";
+        const msg = result.error || result.message || "Sync notice";
         setNotification(`Sync notice: ${msg}`);
       }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Sync failed";
       setNotification(`Sync error: ${msg}`);
     } finally {
-      clearInterval(pollInterval);
       setSyncProgress(null);
       setIsSyncing(false);
       setTimeout(() => setNotification(null), 8000);
@@ -1001,7 +1014,7 @@ export function App() {
                   <span className="font-bold text-slate-900 text-xs">Application & System Integration</span>
                   <div className="flex items-center gap-2">
                     <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700">
-                      {health?.version ? `v${health.version}` : "v0.9.0-alpha"}
+                      {health?.version ? `v${health.version}` : "v0.9.0-alpha2"}
                     </span>
                     <button
                       onClick={handleCheckUpdate}

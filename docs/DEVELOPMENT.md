@@ -33,6 +33,18 @@ cargo run --release -- --server-only --port 8000
 The Rust backend serves `/api/v1` and the React app from the same origin, so no
 CORS configuration is needed in the packaged app.
 
+## Sync
+
+`POST /api/v1/sync` starts a background run and returns immediately with
+`{"status": "started"}`. The pipeline takes a few minutes (Trading 212 orders
+and dividends, then Yahoo Finance enrichment), so the UI polls
+`GET /api/v1/sync/status` for the progress (`current_step`, `total_steps`,
+`step_message`, `is_syncing`) and the finished run (`last_result`).
+
+`shortcut:` the run lives in the API process, so it stops if the app is
+killed. The SQLite lease in `sync_jobs` keeps a crashed run from blocking the
+next one for more than 10 minutes.
+
 ## Known limitations
 
 - **Yahoo Finance**: the backend uses Yahoo's public chart and search JSON
@@ -48,10 +60,10 @@ CORS configuration is needed in the packaged app.
 Two versions are in play:
 
 - **Release identity** (`rust/src/config.rs` `APP_VERSION`, the git tag, the
-  mobile `versionName`): `0.9.0-alpha`. The update check compares this with the
+  mobile `versionName`): `0.9.0-alpha2`. The update check compares this with the
   published release tag.
 - **Bundle version** (`rust/Cargo.toml` and `rust/tauri.conf.json`):
-  `0.9.0-1`. The MSI target rejects a non-numeric pre-release identifier, so
+  `0.9.0-2`. The MSI target rejects a non-numeric pre-release identifier, so
   the installer version carries a numeric build suffix.
 
 Keep both files in `rust/` on the same version; the Tauri CLI rewrites
