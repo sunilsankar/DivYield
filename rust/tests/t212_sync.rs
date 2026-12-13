@@ -9,8 +9,9 @@ use std::sync::Arc;
 use tokio::net::TcpListener;
 
 /// Canned Trading 212 responses. The cash endpoint answers 429 once to
-/// exercise the retry path, and the orders endpoint paginates.
-fn mock_app(cash_calls: Arc<AtomicUsize>) -> axum::Router {
+/// exercise the retry path, and the orders endpoint paginates. `summary_ok`
+/// fakes a broken /equity/account/summary to exercise the currency fallbacks.
+fn mock_app(cash_calls: Arc<AtomicUsize>, summary_ok: bool) -> axum::Router {
     axum::Router::new().fallback(move |uri: Uri| {
         let cash_calls = cash_calls.clone();
         async move {
@@ -29,9 +30,14 @@ fn mock_app(cash_calls: Arc<AtomicUsize>) -> axum::Router {
                         )
                             .into_response();
                     }
-                    json!({"free": 1000.0, "total": 2500.0, "ppl": 120.0, "currency": "EUR"})
+                    json!({"free": 1000.0, "total": 2500.0, "ppl": 120.0})
                 }
-                "/api/v0/equity/account/summary" => json!({"currency": "EUR", "ppl": 120.0}),
+                "/api/v0/equity/account/summary" => {
+                    if !summary_ok {
+                        return (axum::http::StatusCode::NOT_FOUND, "not found").into_response();
+                    }
+                    json!({"currency": "EUR", "ppl": 120.0})
+                }
                 "/api/v0/equity/metadata/instruments" => json!([
                     {"ticker": "ASML_NL_EQ", "name": "ASML Holding", "currencyCode": "EUR", "isin": "NL0010273215"}
                 ]),
@@ -79,7 +85,7 @@ async fn syncs_holdings_transactions_and_dividends() {
     let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
     let addr = listener.local_addr().unwrap();
     let cash_calls = Arc::new(AtomicUsize::new(0));
-    let app = mock_app(cash_calls.clone());
+    let app = mock_app(cash_calls.clone(), true);
     tokio::spawn(async move {
         axum::serve(listener, app).await.unwrap();
     });
