@@ -258,7 +258,7 @@ export function App() {
     }
   };
 
-  // Health fetch function connecting to FastAPI
+  // Health fetch function connecting to the API
   const checkHealth = async () => {
     setHealthLoading(true);
     const start = performance.now();
@@ -400,7 +400,7 @@ export function App() {
     }
   };
 
-  // Primary Sync handler calling FastAPI /api/v1/sync
+  // Primary Sync handler calling /api/v1/sync
   const handleSyncNow = async () => {
     if (isSyncing) return;
     setIsSyncing(true);
@@ -1199,7 +1199,7 @@ export function App() {
             <span>Local-first portfolio & dividend tracker</span>
           </div>
           <div>
-            FastAPI `/api/v1` • SQLite (WAL) • Strict Read-Only Trading 212
+            Axum `/api/v1` • SQLite (WAL) • Strict Read-Only Trading 212
           </div>
         </div>
       </footer>

@@ -98,7 +98,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 {healthLoading
                   ? "Checking API..."
                   : health?.status === "ok"
-                  ? `FastAPI + SQLite (${health.latencyMs ?? 12}ms)`
+                  ? `Axum + SQLite (${health.latencyMs ?? 12}ms)`
                   : "API Offline"}
               </span>
             </button>
