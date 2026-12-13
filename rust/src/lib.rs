@@ -53,6 +53,10 @@ pub fn router(state: AppState) -> Router {
         .route(&format!("{prefix}/portfolio"), get(routes::portfolio::portfolio))
         .route(&format!("{prefix}/holdings"), get(routes::portfolio::holdings))
         .route(
+            &format!("{prefix}/holdings/closed"),
+            get(routes::portfolio::closed_positions),
+        )
+        .route(
             &format!("{prefix}/transactions"),
             get(routes::transactions::transactions),
         )

@@ -80,6 +80,52 @@ async fn holdings_are_sorted_and_computed() {
 }
 
 #[tokio::test]
+async fn closed_positions_are_derived_from_the_transaction_history() {
+    let dir = tempfile::tempdir().unwrap();
+    let db_path = dir.path().join("divyield.db");
+    seeded_db(&db_path);
+    {
+        let conn = Connection::open(&db_path).unwrap();
+        conn.execute_batch(
+            "INSERT INTO transactions (date, ticker, type, quantity, price, amount, currency, source)
+             VALUES ('2024-06-01', 'MSFT', 'BUY', 5, 200, -1000, 'USD', 'TRADING212');
+             INSERT INTO transactions (date, ticker, type, quantity, price, amount, currency, source)
+             VALUES ('2024-07-01', 'MSFT', 'SELL', 5, 250, 1250, 'USD', 'TRADING212');
+             INSERT INTO transactions (date, ticker, type, quantity, price, amount, currency, source)
+             VALUES ('2024-08-01', 'BMW', 'BUY', 2, 50, -100, 'EUR', 'TRADING212');
+             INSERT INTO transactions (date, ticker, type, quantity, price, amount, currency, source)
+             VALUES ('2024-09-01', 'BMW', 'SELL', 2, 0, 0, 'EUR', 'TRADING212');",
+        )
+        .unwrap();
+    }
+
+    let app = divyield::build_router(&db_path).unwrap();
+    let (status, json) = get(app, "/api/v1/holdings/closed").await;
+
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(json["count"], 2);
+    let position = &json["positions"][1];
+    assert_eq!(position["ticker"], "MSFT");
+    assert_eq!(position["name"], "MSFT");
+    assert_eq!(position["shares"], 0.0);
+    assert_eq!(position["average_buy_price"], 200.0);
+    assert_eq!(position["average_sell_price"], 250.0);
+    assert_eq!(position["cost_basis"], 1000.0);
+    assert_eq!(position["realized_pnl"], 250.0);
+    assert_eq!(position["realized_pnl_percent"], 25.0);
+    assert_eq!(position["currency"], "EUR");
+    assert_eq!(position["closed_at"], "2024-07-01");
+
+    // A sell without a price leaves the realised result unknown.
+    let unknown = &json["positions"][0];
+    assert_eq!(unknown["ticker"], "BMW");
+    assert_eq!(unknown["cost_basis"], 100.0);
+    assert!(unknown["realized_pnl"].is_null());
+    assert!(unknown["realized_pnl_percent"].is_null());
+    assert!(unknown["average_sell_price"].is_null());
+}
+
+#[tokio::test]
 async fn transactions_paginate_and_filter() {
     let dir = tempfile::tempdir().unwrap();
     let db_path = dir.path().join("divyield.db");

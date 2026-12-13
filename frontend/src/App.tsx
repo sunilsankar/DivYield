@@ -34,6 +34,7 @@ import {
   fetchConnections,
   fetchPortfolioSummary,
   fetchHoldings,
+  fetchClosedPositions,
   fetchDividends,
   fetchExpectedDividends,
   triggerSync,
@@ -47,6 +48,7 @@ import {
   updateSyncSettings,
   fetchPreferences,
   updatePreferences,
+  type ClosedPosition,
 } from "./lib/api";
 import { getDisplayCurrency, setDisplayCurrency } from "@/lib/utils";
 
@@ -152,6 +154,7 @@ export function App() {
     setDisplayCurrency(summary?.currency);
   }, [summary?.currency]);
   const [liveHoldings, setLiveHoldings] = useState<HoldingItem[]>([]);
+  const [closedPositions, setClosedPositions] = useState<ClosedPosition[]>([]);
   const [liveDividends, setLiveDividends] = useState<ApiDividendItem[]>([]);
   const [liveExpected, setLiveExpected] = useState<ApiDividendItem[]>([]);
   const [isSyncing, setIsSyncing] = useState<boolean>(false);
@@ -301,16 +304,19 @@ export function App() {
 
   const loadLiveData = async () => {
     try {
-      const [sumRes, holdRes, divRes, expRes, syncRes] = await Promise.allSettled([
-        fetchPortfolioSummary(),
-        fetchHoldings(),
-        fetchDividends(),
-        fetchExpectedDividends(),
-        fetchSyncStatus(),
-      ]);
+      const [sumRes, holdRes, divRes, expRes, syncRes, closedRes] =
+        await Promise.allSettled([
+          fetchPortfolioSummary(),
+          fetchHoldings(),
+          fetchDividends(),
+          fetchExpectedDividends(),
+          fetchSyncStatus(),
+          fetchClosedPositions(),
+        ]);
 
       if (sumRes.status === "fulfilled") setSummary(sumRes.value);
       if (holdRes.status === "fulfilled") setLiveHoldings(holdRes.value.holdings);
+      if (closedRes.status === "fulfilled") setClosedPositions(closedRes.value);
       if (divRes.status === "fulfilled") setLiveDividends(divRes.value.dividends);
       if (expRes.status === "fulfilled") setLiveExpected(expRes.value.dividends);
       if (syncRes.status === "fulfilled" && syncRes.value.last_synced) {
@@ -748,6 +754,7 @@ export function App() {
           {currentTab === "holdings" && (
             <HoldingsView
               holdings={activeHoldings}
+              closedPositions={closedPositions}
               onTriggerSync={handleSyncNow}
               isSyncing={isSyncing}
             />

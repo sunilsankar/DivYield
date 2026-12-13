@@ -20,6 +20,21 @@ export interface Holding {
   updated_at?: string;
 }
 
+/// A position that was opened and closed again, derived from the
+/// transaction history.
+export interface ClosedPosition {
+  ticker: string;
+  name: string;
+  shares: number;
+  average_buy_price: number;
+  average_sell_price: number | null;
+  cost_basis: number;
+  realized_pnl: number | null;
+  realized_pnl_percent: number | null;
+  currency: string;
+  closed_at: string | null;
+}
+
 export interface Transaction {
   id?: number;
   type: 'BUY' | 'SELL' | 'DIVIDEND' | 'CASH' | 'INTEREST';

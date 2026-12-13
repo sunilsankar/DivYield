@@ -1,5 +1,6 @@
 import * as SQLite from 'expo-sqlite';
 import {
+  ClosedPosition,
   DividendEvent,
   Holding,
   IncomePlannerData,
@@ -232,6 +233,60 @@ export async function getTransactions(limit: number = 100): Promise<Transaction[
     ORDER BY date DESC
     LIMIT ?
   `, limit);
+}
+
+/// Positions that were opened and closed again. They are not stored anywhere:
+/// they are derived from the BUY/SELL transaction history.
+export async function getClosedPositions(): Promise<ClosedPosition[]> {
+  const db = await getDb();
+  const rows = await db.getAllAsync<{
+    ticker: string;
+    name: string | null;
+    bought: number;
+    sold: number;
+    buy_cost: number;
+    sell_value: number;
+    closed_at: string | null;
+    unknown_prices: number;
+  }>(`
+    WITH agg AS (
+      SELECT ticker,
+             SUM(CASE WHEN type = 'BUY' THEN quantity ELSE 0 END) AS bought,
+             SUM(CASE WHEN type = 'SELL' THEN quantity ELSE 0 END) AS sold,
+             SUM(CASE WHEN type = 'BUY' THEN quantity * price ELSE 0 END) AS buy_cost,
+             SUM(CASE WHEN type = 'SELL' THEN quantity * price ELSE 0 END) AS sell_value,
+             SUM(CASE WHEN type = 'SELL' AND (price IS NULL OR price = 0) THEN 1 ELSE 0 END) AS unknown_prices,
+             MAX(CASE WHEN type = 'SELL' THEN date END) AS closed_at
+      FROM transactions
+      WHERE type IN ('BUY', 'SELL') AND ticker IS NOT NULL AND ticker != ''
+      GROUP BY ticker
+    )
+    SELECT a.ticker,
+           (SELECT name FROM holdings WHERE ticker = a.ticker LIMIT 1) AS name,
+           a.bought, a.sold, a.buy_cost, a.sell_value, a.closed_at, a.unknown_prices
+    FROM agg a
+    WHERE a.bought > 0 AND a.sold >= a.bought
+    ORDER BY a.closed_at DESC
+  `);
+
+  return rows.map(row => {
+    const costBasis = row.buy_cost || 0;
+    const realized = (row.sell_value || 0) - costBasis;
+    // A sell without a price has no cost basis to realise against: stay missing.
+    const unknownPrices = (row.unknown_prices || 0) > 0;
+    return {
+      ticker: row.ticker,
+      name: row.name || row.ticker,
+      shares: (row.bought || 0) - (row.sold || 0),
+      average_buy_price: row.bought > 0 ? costBasis / row.bought : 0,
+      average_sell_price: unknownPrices ? null : row.sold > 0 ? (row.sell_value || 0) / row.sold : 0,
+      cost_basis: costBasis,
+      realized_pnl: unknownPrices ? null : realized,
+      realized_pnl_percent: unknownPrices ? null : costBasis > 0 ? (realized / costBasis) * 100 : 0,
+      currency: 'EUR',
+      closed_at: row.closed_at,
+    };
+  });
 }
 
 export async function getStats(): Promise<{ holdings: number; dividends: number; transactions: number }> {

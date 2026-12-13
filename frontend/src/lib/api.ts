@@ -105,6 +105,28 @@ export async function fetchHoldings(): Promise<HoldingsApiResponse> {
   return res.json();
 }
 
+export interface ClosedPosition {
+  ticker: string;
+  name: string;
+  shares: number;
+  average_buy_price: number;
+  average_sell_price: number | null;
+  cost_basis: number;
+  realized_pnl: number | null;
+  realized_pnl_percent: number | null;
+  currency: string;
+  closed_at: string | null;
+}
+
+export async function fetchClosedPositions(): Promise<ClosedPosition[]> {
+  const res = await fetch(`${API_BASE}/holdings/closed`);
+  if (!res.ok) {
+    throw new Error(`Failed to load closed positions (${res.status})`);
+  }
+  const data = await res.json();
+  return data.positions || [];
+}
+
 export async function fetchTransactions(
   limit: number = 50,
   offset: number = 0,

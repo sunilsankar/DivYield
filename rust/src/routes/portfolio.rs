@@ -7,6 +7,126 @@ use crate::error::ApiError;
 use crate::round::{r2, r4};
 use crate::AppState;
 
+/// A position that was opened and closed again: it no longer shows up in
+/// /holdings (which only lists open positions) but its cost and realised
+/// result are still derivable from the transaction history.
+///
+/// The realised result is `None` when the sell side has no usable price:
+/// the source data is then incomplete and must not be guessed.
+#[derive(Serialize)]
+pub struct ClosedPosition {
+    pub ticker: String,
+    pub name: String,
+    pub shares: f64,
+    pub average_buy_price: f64,
+    pub average_sell_price: Option<f64>,
+    pub cost_basis: f64,
+    pub realized_pnl: Option<f64>,
+    pub realized_pnl_percent: Option<f64>,
+    pub currency: String,
+    pub closed_at: Option<String>,
+}
+
+#[derive(Serialize)]
+pub struct ClosedPositionsResponse {
+    pub positions: Vec<ClosedPosition>,
+    pub count: usize,
+}
+
+/// Closed positions are not stored anywhere: they are derived from the
+/// BUY/SELL transaction history. A ticker counts as closed when the sold
+/// quantity covers everything that was bought.
+pub async fn closed_positions(
+    State(state): State<AppState>,
+) -> Result<Json<ClosedPositionsResponse>, ApiError> {
+    let conn = state.db.get()?;
+    let currency = db::setting(&conn, "account_currency", "EUR");
+
+    // Names are only known for tickers that are (or were) in the holdings
+    // table; fall back to the ticker itself.
+    let mut names = std::collections::HashMap::new();
+    let mut name_stmt = conn.prepare("SELECT ticker, name FROM holdings;")?;
+    let mut name_rows = name_stmt.query([])?;
+    while let Some(row) = name_rows.next()? {
+        names.insert(row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?);
+    }
+
+    let mut stmt = conn.prepare(
+        "WITH agg AS (
+             SELECT ticker,
+                    SUM(CASE WHEN type = 'BUY' THEN quantity ELSE 0 END) AS bought,
+                    SUM(CASE WHEN type = 'SELL' THEN quantity ELSE 0 END) AS sold,
+                    SUM(CASE WHEN type = 'BUY' THEN quantity * price ELSE 0 END) AS buy_cost,
+                    SUM(CASE WHEN type = 'SELL' THEN quantity * price ELSE 0 END) AS sell_value,
+                    SUM(CASE WHEN type = 'SELL' AND (price IS NULL OR price = 0) THEN 1 ELSE 0 END)
+                        AS unknown_prices,
+                    MAX(CASE WHEN type = 'SELL' THEN date END) AS closed_at
+             FROM transactions
+             WHERE type IN ('BUY', 'SELL')
+               AND ticker IS NOT NULL AND ticker != ''
+             GROUP BY ticker
+         )
+         SELECT ticker, bought, sold, buy_cost, sell_value, unknown_prices, closed_at
+         FROM agg
+         WHERE bought > 0 AND sold >= bought
+         ORDER BY closed_at DESC;",
+    )?;
+
+    let mut positions = Vec::new();
+    let mut rows = stmt.query([])?;
+    while let Some(row) = rows.next()? {
+        let ticker: String = row.get(0)?;
+        let bought: f64 = row.get::<_, Option<f64>>(1)?.unwrap_or(0.0);
+        let sold: f64 = row.get::<_, Option<f64>>(2)?.unwrap_or(0.0);
+        let buy_cost: f64 = row.get::<_, Option<f64>>(3)?.unwrap_or(0.0);
+        let sell_value: f64 = row.get::<_, Option<f64>>(4)?.unwrap_or(0.0);
+        let unknown_prices: i64 = row.get::<_, Option<i64>>(5)?.unwrap_or(0);
+        let closed_at: Option<String> = row.get(6)?;
+
+        let cost_basis = buy_cost;
+        // Without a price on every sell the realised result is unknown.
+        let realized = if unknown_prices > 0 {
+            None
+        } else {
+            let pnl = sell_value - buy_cost;
+            Some((
+                r2(pnl),
+                r2(if cost_basis > 0.0 {
+                    pnl / cost_basis * 100.0
+                } else {
+                    0.0
+                }),
+            ))
+        };
+
+        positions.push(ClosedPosition {
+            name: names
+                .get(&ticker)
+                .and_then(|value| value.clone())
+                .filter(|value| !value.is_empty())
+                .unwrap_or_else(|| ticker.clone()),
+            ticker,
+            shares: r4(bought - sold),
+            average_buy_price: r4(if bought > 0.0 { buy_cost / bought } else { 0.0 }),
+            average_sell_price: if unknown_prices > 0 {
+                None
+            } else {
+                Some(r4(if sold > 0.0 { sell_value / sold } else { 0.0 }))
+            },
+            cost_basis: r2(cost_basis),
+            realized_pnl: realized.map(|(pnl, _)| pnl),
+            realized_pnl_percent: realized.map(|(_, percent)| percent),
+            currency: currency.clone(),
+            closed_at,
+        });
+    }
+
+    Ok(Json(ClosedPositionsResponse {
+        count: positions.len(),
+        positions,
+    }))
+}
+
 #[derive(Serialize)]
 pub struct PortfolioSummaryResponse {
     pub total_value: f64,
