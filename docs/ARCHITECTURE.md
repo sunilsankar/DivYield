@@ -45,9 +45,8 @@ flowchart TB
 
     subgraph SecurityLayer["Security & Credential Management"]
         SecurityAllowlist["Read-Only Allowlist Guard (rust/src/providers/trading212.rs)"]
-        KeyringManager["OS Keychain Manager (macOS / Windows / SecretService)"]
-        FernetFallback["Encrypted Secrets Fallback (data/.secrets.enc with 0600 key)"]
-        AppLockEngine["App Password & PIN Lock Engine (Desktop Keyring / Mobile SecureStore)"]
+        SecretStore["Encrypted Secret Store (data/.secrets.enc with 0600 key)"]
+        AppLockEngine["App Password & PIN Lock Engine (Desktop Encrypted File / Mobile SecureStore)"]
     end
 
     subgraph StorageLayer["Persistence Layer (SQLite in WAL Mode)"]
@@ -93,9 +92,8 @@ flowchart TB
 
     %% Services & Logic
     SyncRouter --> CombinedSync
-    CredsRouter --> KeyringManager
-    SecurityRouter --> KeyringManager
-    KeyringManager -. Fallback .-> FernetFallback
+    CredsRouter --> SecretStore
+    SecurityRouter --> SecretStore
 
     CombinedSync --> T212Sync
     CombinedSync --> YahooEnrichment
@@ -175,11 +173,8 @@ Orders - Execute         OFF (MANDATORY)
 
 ### 3.2 Key & Credential Protection
 - API keys are **never** stored in plain SQLite, localStorage, or git.
-- The `rust/src/secrets.rs` module uses **`keyring`** to access the operating system's native keychain:
-  - macOS: Keychain Services
-  - Windows: Windows Credential Manager
-  - Linux: SecretService / FreeDesktop
-- **Fernet Fallback**: On headless systems without a desktop keychain daemon, keys are encrypted using symmetric Fernet cryptography (`data/.secrets.enc`) with strict `0600` key permissions (`data/.secret.key`).
+- The `rust/src/secrets.rs` module stores keys with symmetric Fernet cryptography (`data/.secrets.enc`) and a random 32-byte key file (`data/.secret.key`) restricted to `0600` permissions.
+- No OS keychain is used: the app never prompts for Keychain or Credential Manager access.
 - API endpoints return credentials masked (e.g., `••••••••1234`).
 
 ---

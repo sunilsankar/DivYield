@@ -139,7 +139,7 @@ export const ConnectionsManager: React.FC<Props> = ({ onConnectionChange }) => {
 
       setT212Feedback({
         type: "success",
-        message: "✓ Credentials saved to OS Keychain! Testing connection...",
+        message: "✓ Credentials saved to encrypted storage! Testing connection...",
       });
       setT212ApiKey("");
       setT212ApiSecret("");
@@ -158,7 +158,7 @@ export const ConnectionsManager: React.FC<Props> = ({ onConnectionChange }) => {
   };
 
   const handleDeleteT212 = async () => {
-    if (!confirm("Are you sure you want to disconnect Trading 212? Stored keys will be removed from your OS keychain.")) {
+    if (!confirm("Are you sure you want to disconnect Trading 212? Stored keys will be removed from encrypted storage.")) {
       return;
     }
 
@@ -166,7 +166,7 @@ export const ConnectionsManager: React.FC<Props> = ({ onConnectionChange }) => {
       await deleteTrading212Credentials();
       setT212Feedback({
         type: "success",
-        message: "Trading 212 credentials removed from OS Keychain.",
+        message: "Trading 212 credentials removed from encrypted storage.",
       });
       await loadData();
       if (onConnectionChange) onConnectionChange();
@@ -233,7 +233,7 @@ export const ConnectionsManager: React.FC<Props> = ({ onConnectionChange }) => {
               API Connections & Credentials
             </h1>
             <span className="bg-indigo-50 border border-indigo-200/80 text-indigo-700 text-xs px-2.5 py-0.5 rounded-full font-medium flex items-center gap-1">
-              <Lock className="w-3 h-3 text-indigo-600" /> OS Keychain Enforced
+              <Lock className="w-3 h-3 text-indigo-600" /> Encrypted Storage Enforced
             </span>
           </div>
           <p className="text-xs text-slate-500 mt-1">
@@ -289,7 +289,7 @@ export const ConnectionsManager: React.FC<Props> = ({ onConnectionChange }) => {
               type="button"
               onClick={handleDeleteT212}
               className="text-xs text-rose-600 hover:text-rose-700 hover:underline flex items-center gap-1 ml-2 font-medium cursor-pointer"
-              title="Remove from keychain"
+              title="Remove from encrypted storage"
             >
               <Trash2 className="w-3.5 h-3.5" /> Disconnect
             </button>
@@ -458,7 +458,7 @@ export const ConnectionsManager: React.FC<Props> = ({ onConnectionChange }) => {
               DivYield Security Architecture & Privacy Guarantee
             </h3>
             <p className="text-slate-600">
-              Your API keys are stored exclusively in your local operating system keychain (macOS Keychain / Windows Credential Manager) via Python Keyring, with AES-256 Fernet encrypted file backup. Raw secrets are <strong>never</strong> transmitted to third parties, logged, or saved in browser storage.
+              Your API keys are stored exclusively on this device in an AES-256 Fernet encrypted file with <code>0600</code> permissions. Raw secrets are <strong>never</strong> transmitted to third parties, logged, or saved in browser storage.
             </p>
             <div className="pt-2 flex items-center gap-4 text-[11px] text-slate-500 font-medium">
               <span className="flex items-center gap-1 text-emerald-700">✓ 100% Read-Only Guard</span>

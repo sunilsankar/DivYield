@@ -61,8 +61,8 @@ Get the pre-compiled standalone app directly from [GitHub Releases](https://gith
 
 ### 🛡️ 1. Strict Read-Only Security & App Lock
 - **No Mutation Capability**: Code-level allowlist explicitly blocks and rejects order placement, buying, selling, or money transfers.
-- **Hardware-Backed Encryption**: Credentials are never stored in browser storage (`localStorage`) or plaintext database. Desktop uses the **OS Keychain** (`keyring` / Fernet AES-256), and mobile uses **Android Keystore** (`expo-secure-store`).
-- **Desktop Password Protection**: Lock the standalone Windows app with an OS keychain-backed password and instant lock button.
+- **Encrypted Storage**: Credentials are never stored in browser storage (`localStorage`) or plaintext database. Desktop uses an **AES-256 Fernet encrypted file** (`data/.secrets.enc`, key stored with `0600` permissions), and mobile uses **Android Keystore** (`expo-secure-store`).
+- **Desktop Password Protection**: Lock the desktop app with an encrypted local password and instant lock button.
 - **Mobile Biometric & PIN Security**: Android app supports native biometric unlock (Fingerprint / Face Unlock via `expo-local-authentication`) with a secure 4-digit PIN fallback and automatic background relock.
 - **Local-First Privacy**: Your portfolio and dividend history remain 100% on your device in SQLite (WAL mode).
 
@@ -152,7 +152,7 @@ DivYield requires an **API Key** and **API Secret** generated from your Trading 
 
 - **Desktop & Web**:
   - **Frontend**: Vite, React 19, TypeScript, Tailwind CSS v4, Recharts, Lucide Icons.
-  - **Backend**: Rust 2021, `axum`, `tokio`, `rusqlite` (bundled SQLite, WAL mode), `reqwest`, `keyring`.
+  - **Backend**: Rust 2021, `axum`, `tokio`, `rusqlite` (bundled SQLite, WAL mode), `reqwest`.
   - **Packaging**: Tauri v2 for the desktop shell and the Windows MSI / macOS DMG installers.
 - **Mobile**:
   - **Framework**: React Native 0.86, Expo SDK 57, TypeScript, Material Design 3.

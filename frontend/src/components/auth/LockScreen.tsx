@@ -96,7 +96,7 @@ export const LockScreen: React.FC<LockScreenProps> = ({ onUnlock }) => {
           </button>
 
           <p className="text-center text-[11px] text-slate-400">
-            Protected by OS Keychain hardware encryption
+            Protected by local AES-256 encryption
           </p>
         </form>
       </div>

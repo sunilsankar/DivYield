@@ -53,7 +53,6 @@ async fn currency_falls_back_to_preference_then_to_eur() {
     let base_url = start_mock().await;
 
     std::env::set_var("DIVYIELD_DATA_DIR", dir.path());
-    std::env::set_var("DIVYIELD_NO_KEYRING", "1");
     std::env::set_var("DIVYIELD_T212_BASE_URL", base_url);
     divyield::secrets::save_trading212_credentials("test-key", Some("test-secret"), "live");
 

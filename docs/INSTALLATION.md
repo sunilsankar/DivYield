@@ -316,7 +316,7 @@ DivYield includes built-in financial enrichment via Yahoo Finance with rate limi
 
 ## Security & Data Storage Architecture
 
-- **Zero Plaintext Credentials**: API keys and tokens are stored in the host OS Keychain using `keyring` (macOS Keychain, Windows Credential Manager, Linux SecretService). If no keychain daemon is available, secrets fall back to local Fernet encryption (`data/.secrets.enc` with file permission `0600`).
+- **Zero Plaintext Credentials**: API keys and tokens are stored in a local Fernet-encrypted file (`data/.secrets.enc`) whose key (`data/.secret.key`) has file permission `0600`. No OS keychain access is required.
 - **Strict Read-Only Enforcement**: DivYield code contains an explicit allowlist of permissible Trading 212 endpoints. Any request containing trading verbs (`order`, `buy`, `sell`, `cancel`, `transfer`) is blocked by both software rules and automated security tests.
 - **Local SQLite Database**: All portfolio holdings, transactions, and dividend records are stored locally in `data/divyield.db`. No financial data is sent to external servers other than direct read queries to Trading 212 and Yahoo Finance.
 

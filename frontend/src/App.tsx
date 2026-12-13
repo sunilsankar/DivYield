@@ -883,7 +883,7 @@ export function App() {
                         Application Lock & Password Protection
                       </span>
                       <span className="text-[11px] text-slate-500">
-                        Protect your portfolio on launch with an encrypted OS keychain password
+                        Protect your portfolio on launch with an encrypted local password
                       </span>
                     </div>
                   </div>
@@ -983,7 +983,7 @@ export function App() {
               {/* Security Audit Badge in Settings */}
               <div className="p-4 bg-slate-50 border border-slate-200/80 rounded-xl text-xs space-y-1.5">
                 <span className="font-bold text-slate-900 block text-xs">Security & Privacy Checklist</span>
-                <p className="text-slate-600">✓ OS Keychain credential storage enabled (Fernet AES fallback)</p>
+                <p className="text-slate-600">✓ Encrypted credential storage enabled (Fernet AES-256 file)</p>
                 <p className="text-slate-600">✓ Trading 212 order execution strictly forbidden and disabled</p>
                 <p className="text-slate-600">✓ Zero secrets written to SQLite or browser storage</p>
               </div>
@@ -1163,7 +1163,7 @@ export function App() {
 
             <p className="text-xs text-slate-600 leading-relaxed">
               {resetWipeCredentials
-                ? "This will permanently delete all synced holdings, transactions, and dividend records from your local database, AND remove your saved Trading 212 API key from the OS Keychain. DivYield will revert to its initial clean state."
+                ? "This will permanently delete all synced holdings, transactions, and dividend records from your local database, AND remove your saved Trading 212 API key from encrypted storage. DivYield will revert to its initial clean state."
                 : "This will permanently delete all synced holdings, transactions, and dividend records from your local database. Your saved API key will remain intact so you can immediately re-sync fresh data."}
             </p>
 

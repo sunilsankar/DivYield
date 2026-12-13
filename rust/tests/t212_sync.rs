@@ -91,7 +91,6 @@ async fn syncs_holdings_transactions_and_dividends() {
     });
 
     std::env::set_var("DIVYIELD_DATA_DIR", dir.path());
-    std::env::set_var("DIVYIELD_NO_KEYRING", "1");
     std::env::set_var("DIVYIELD_T212_BASE_URL", format!("http://{addr}"));
     divyield::secrets::save_trading212_credentials("test-key", Some("test-secret"), "live");
 

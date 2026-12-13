@@ -79,7 +79,6 @@ async fn an_active_sync_lease_blocks_a_second_run() {
     // No Trading 212 credentials in this data dir, so a run that slips through
     // the lease check would stop at "not_configured" instead of hitting the API.
     std::env::set_var("DIVYIELD_DATA_DIR", dir.path());
-    std::env::set_var("DIVYIELD_NO_KEYRING", "1");
 
     let db_path = dir.path().join("divyield.db");
     let mut conn = db(&db_path);

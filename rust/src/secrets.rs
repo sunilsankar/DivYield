@@ -1,6 +1,5 @@
-//! Secret storage that reads and writes the same Fernet-encrypted file the
-//! Python backend uses (`data/.secrets.enc` + `data/.secret.key`), mirrored in
-//! the OS keychain (macOS Keychain / Windows Credential Manager / SecretService).
+//! Secret storage: the same Fernet-encrypted file the Python backend used
+//! (`data/.secrets.enc` + `data/.secret.key`). No OS keychain is used.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -23,43 +22,6 @@ const TRADIING212_KEY: &str = "trading212_api_key";
 const TRADING212_SECRET: &str = "trading212_api_secret";
 const TRADING212_ENV: &str = "trading212_environment";
 const APP_PASSWORD: &str = "app_password";
-
-const KEYRING_SERVICE: &str = "divyield";
-
-/// Keychain access can be switched off for headless runs and tests
-/// (the Python equivalent is PYTHON_KEYRING_BACKEND=null.Keyring).
-fn keyring_enabled() -> bool {
-    match std::env::var("DIVYIELD_NO_KEYRING") {
-        Ok(value) => value.is_empty() || value == "0",
-        Err(_) => true,
-    }
-}
-
-fn keyring_set(key: &str, value: &str) {
-    if !keyring_enabled() {
-        return;
-    }
-    if let Ok(entry) = keyring::Entry::new(KEYRING_SERVICE, key) {
-        let _ = entry.set_password(value);
-    }
-}
-
-fn keyring_get(key: &str) -> Option<String> {
-    if !keyring_enabled() {
-        return None;
-    }
-    let entry = keyring::Entry::new(KEYRING_SERVICE, key).ok()?;
-    entry.get_password().ok()
-}
-
-fn keyring_delete(key: &str) {
-    if !keyring_enabled() {
-        return;
-    }
-    if let Ok(entry) = keyring::Entry::new(KEYRING_SERVICE, key) {
-        let _ = entry.delete_credential();
-    }
-}
 
 fn key_path() -> PathBuf {
     crate::config::data_dir().join(".secret.key")
@@ -189,25 +151,20 @@ pub fn mask_secret(secret: Option<&str>) -> Option<String> {
     Some(format!("••••••••{tail}"))
 }
 
-/// Reads a secret: OS keychain first, then the encrypted fallback file.
+/// Reads a secret from the encrypted store.
 pub fn get_secret(key: &str) -> Option<String> {
-    if let Some(value) = keyring_get(key) {
-        return Some(value);
-    }
     read_store().get(key).cloned()
 }
 
-/// Writes a secret to the OS keychain and mirrors it into the encrypted file.
+/// Writes a secret to the encrypted store.
 pub fn set_secret(key: &str, value: &str) {
-    keyring_set(key, value);
     let mut store = read_store();
     store.insert(key.to_string(), value.to_string());
     write_store(&store);
 }
 
-/// Removes a secret from the OS keychain and the encrypted file.
+/// Removes a secret from the encrypted store.
 pub fn delete_secret(key: &str) {
-    keyring_delete(key);
     let mut store = read_store();
     if store.remove(key).is_some() {
         write_store(&store);

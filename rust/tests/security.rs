@@ -36,7 +36,6 @@ async fn post(app: axum::Router, uri: &str, payload: serde_json::Value) -> (Stat
 async fn security_lock_flow() {
     let dir = tempfile::tempdir().unwrap();
     std::env::set_var("DIVYIELD_DATA_DIR", dir.path());
-    std::env::set_var("DIVYIELD_NO_KEYRING", "1");
 
     let db_path = dir.path().join("divyield.db");
     divyield::db::init(&rusqlite::Connection::open(&db_path).unwrap()).unwrap();

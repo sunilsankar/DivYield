@@ -83,7 +83,6 @@ The user does not manually enter normal holdings or tickers.
 - Axum + Tokio
 - rusqlite (bundled SQLite)
 - reqwest (rustls)
-- keyring
 - Tauri v2
 
 ### Testing
@@ -273,9 +272,7 @@ API Token      [••••••••]
 [Test Connection] [Save] [Disconnect]
 ```
 
-Primary credential storage: OS keychain via `keyring`.
-
-Fallback: encrypted local storage using Fernet.
+Credential storage: encrypted local file using Fernet (`data/.secrets.enc`, `0600` key).
 
 Never store secrets in localStorage, sessionStorage, IndexedDB, plaintext SQLite, source code, frontend environment variables, logs, telemetry, or normal API responses.
 
@@ -875,7 +872,7 @@ Mobile consumes the same API and does not duplicate provider integration.
 3. No mutation endpoints.
 4. No buy/sell UI.
 5. Explicit provider read allowlist.
-6. OS keychain credential storage.
+6. Encrypted credential storage.
 7. No browser credential persistence.
 8. No secrets in logs.
 9. No raw credentials in API responses.
@@ -945,7 +942,7 @@ Open DivYield
 Vite, React, TypeScript, Tailwind, shadcn/ui, Axum, SQLite, API v1, app shell.
 
 ### Phase 2 — Secure Connections
-Trading 212 GUI, EODHD GUI, keychain, validation, masked status.
+Trading 212 GUI, encrypted credential storage, validation, masked status.
 
 ### Phase 3 — Trading 212 Read-Only
 Provider, read allowlist, account, holdings, metadata, order history, transactions, dividends, pagination, rate limits, security tests.
