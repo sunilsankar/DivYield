@@ -3,12 +3,16 @@ pub mod csv;
 pub mod csv_data;
 pub mod db;
 pub mod error;
+pub mod providers;
 pub mod round;
 pub mod routes;
 pub mod secrets;
+pub mod services;
 pub mod static_assets;
+pub mod yahoo;
 
 use std::path::Path;
+use std::sync::Arc;
 
 use axum::http::{StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
@@ -19,13 +23,18 @@ use tokio::net::TcpListener;
 #[derive(Clone)]
 pub struct AppState {
     pub db: db::DbPool,
+    pub sync_state: Arc<services::combined_sync::SyncState>,
+}
+
+pub fn build_state(db_path: &Path) -> Result<AppState, Box<dyn std::error::Error>> {
+    Ok(AppState {
+        db: db::pool(db_path)?,
+        sync_state: Arc::new(services::combined_sync::SyncState::new()),
+    })
 }
 
 pub fn build_router(db_path: &Path) -> Result<Router, Box<dyn std::error::Error>> {
-    let state = AppState {
-        db: db::pool(db_path)?,
-    };
-    Ok(router(state))
+    Ok(router(build_state(db_path)?))
 }
 
 pub fn router(state: AppState) -> Router {
@@ -141,6 +150,15 @@ pub fn router(state: AppState) -> Router {
             axum::routing::post(routes::credentials::save_credentials)
                 .delete(routes::credentials::delete_credentials),
         )
+        .route(
+            &format!("{prefix}/credentials/trading212/test"),
+            axum::routing::post(routes::credentials::test_credentials),
+        )
+        .route(
+            &format!("{prefix}/enrich"),
+            axum::routing::post(routes::mappings::trigger_enrichment),
+        )
+        .route(&format!("{prefix}/sync"), axum::routing::post(routes::sync::run_sync))
         .route(&format!("{prefix}/sync/status"), get(routes::sync::status))
         .route(
             &format!("{prefix}/sync/settings"),
@@ -183,10 +201,11 @@ pub fn router(state: AppState) -> Router {
 }
 
 /// Binds the local API server; port 0 picks a free port.
-pub async fn bind(port: u16) -> Result<(TcpListener, Router), Box<dyn std::error::Error>> {
-    let router = build_router(&config::db_path())?;
+pub async fn bind(port: u16) -> Result<(TcpListener, Router, AppState), Box<dyn std::error::Error>> {
+    let state = build_state(&config::db_path())?;
+    let router = router(state.clone());
     let listener = TcpListener::bind(("127.0.0.1", port)).await?;
-    Ok((listener, router))
+    Ok((listener, router, state))
 }
 
 /// Serves the embedded React build; unknown paths fall back to index.html (SPA).

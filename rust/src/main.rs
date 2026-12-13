@@ -7,6 +7,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let mut port = 0u16;
     let mut server_only = false;
+    let mut worker_once = false;
     let mut index = 0;
     while index < args.len() {
         match args[index].as_str() {
@@ -21,6 +22,10 @@ fn main() -> Result<(), Box<dyn Error>> {
                 server_only = true;
                 index += 1;
             }
+            "--worker-once" => {
+                worker_once = true;
+                index += 1;
+            }
             _ => index += 1,
         }
     }
@@ -28,11 +33,25 @@ fn main() -> Result<(), Box<dyn Error>> {
     let rt = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()?;
-    let (listener, router) = rt.block_on(divyield::bind(port))?;
+
+    if worker_once {
+        // Headless single sync run, used by the Windows scheduled task.
+        let state = divyield::build_state(&divyield::config::db_path())?;
+        let result = rt.block_on(divyield::services::combined_sync::run_combined_sync(
+            &state.db,
+            &state.sync_state,
+            "AUTO",
+        ));
+        eprintln!("DivYield worker finished: {}", result);
+        return Ok(());
+    }
+
+    let (listener, router, state) = rt.block_on(divyield::bind(port))?;
     let bound_port = listener.local_addr()?.port();
     eprintln!("DivYield API listening on http://127.0.0.1:{bound_port}");
 
     rt.spawn(async move {
+        divyield::services::scheduler::spawn_scheduler(state.clone());
         if let Err(err) = axum::serve(listener, router).await {
             eprintln!("server error: {err}");
         }

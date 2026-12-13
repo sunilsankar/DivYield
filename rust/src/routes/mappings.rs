@@ -80,3 +80,20 @@ pub async fn delete_mapping(
         "details": Value::Null,
     })))
 }
+
+/// `POST /enrich` - trigger Yahoo Finance enrichment and dividend projections.
+pub async fn trigger_enrichment(
+    State(state): State<crate::AppState>,
+) -> Result<Json<Value>, ApiError> {
+    let mut progress = |_step: usize, _total: usize, _message: &str| {};
+    let result = crate::services::yahoo_sync::enrich_portfolio(&state.db, &mut progress).await;
+
+    Ok(Json(json!({
+        "success": true,
+        "message": format!(
+            "Enriched {} holdings and projected {} upcoming dividends.",
+            result.enriched_count, result.projected_events
+        ),
+        "details": Value::Null,
+    })))
+}

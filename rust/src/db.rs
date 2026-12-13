@@ -220,9 +220,52 @@ pub fn is_sync_job_active(conn: &Connection) -> bool {
     .is_ok()
 }
 
+/// Try to take the single-row sync lease. Returns the job id, or None when a
+/// job is already running.
+pub fn try_acquire_sync_job(conn: &mut Connection, source: &str, lease_seconds: i64) -> Option<i64> {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs_f64())
+        .unwrap_or(0.0);
+    let tx = conn.transaction().ok()?;
+    tx.execute(
+        "UPDATE sync_jobs SET status = 'FAILED', error_message = 'lease_expired', updated_at = CURRENT_TIMESTAMP
+         WHERE status = 'RUNNING' AND lease_expires_at <= ?;",
+        params![now],
+    )
+    .ok()?;
+    let running: Option<i64> = tx
+        .query_row(
+            "SELECT id FROM sync_jobs WHERE status = 'RUNNING' AND lease_expires_at > ? LIMIT 1;",
+            params![now],
+            |r| r.get(0),
+        )
+        .ok();
+    if running.is_some() {
+        let _ = tx.commit();
+        return None;
+    }
+    tx.execute(
+        "INSERT INTO sync_jobs (source, status, lease_expires_at) VALUES (?, 'RUNNING', ?);",
+        params![source, now + lease_seconds as f64],
+    )
+    .ok()?;
+    let job_id = tx.last_insert_rowid();
+    let _ = tx.commit();
+    Some(job_id)
+}
+
+/// Release the sync lease.
+pub fn release_sync_job(conn: &Connection, job_id: i64, status: &str, error_message: Option<&str>) {
+    let _ = conn.execute(
+        "UPDATE sync_jobs SET status = ?, error_message = ?, lease_expires_at = NULL, updated_at = CURRENT_TIMESTAMP
+         WHERE id = ?;",
+        params![status, error_message, job_id],
+    );
+}
+
 /// Clears all records and restores the default settings.
-pub fn reset_database(conn: &Connection) -> rusqlite::Result<()> {
-    for table in [
+pub fn reset_database(conn: &Connection) -> rusqlite::Result<()> {    for table in [
         "holdings",
         "transactions",
         "dividend_events",
