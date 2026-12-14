@@ -18,11 +18,10 @@ pub fn data_dir() -> PathBuf {
 
 #[cfg(target_os = "android")]
 fn platform_dir() -> PathBuf {
-    // shortcut: ndk-context resolves the app-private files dir; upgrade to
-    // Tauri's path resolver if scoped-storage paths are ever needed.
-    ndk_context::android_context()
-        .map(|ctx| ctx.files_dir().to_path_buf())
-        .unwrap_or_else(|_| PathBuf::from("/data/data/com.divyield.app/files"))
+    // shortcut: the app id is fixed in gen/android/app/build.gradle.kts, so the
+    // app-private dir is known; upgrade to a JNI getFilesDir() call if the id
+    // ever becomes configurable.
+    PathBuf::from("/data/data/com.divyield.app/files")
 }
 
 #[cfg(not(target_os = "android"))]

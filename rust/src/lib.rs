@@ -305,16 +305,18 @@ pub fn run_app(
         .setup(move |app| {
             if desktop_window {
                 let url = tauri::Url::parse(&format!("http://127.0.0.1:{bound_port}"))?;
-                tauri::WebviewWindowBuilder::new(
+                let builder = tauri::WebviewWindowBuilder::new(
                     app.handle(),
                     "main",
                     tauri::WebviewUrl::External(url),
                 )
                 .title("DivYield")
                 .inner_size(1280.0, 800.0)
-                .min_inner_size(900.0, 600.0)
-                .maximized(true)
-                .build()?;
+                .min_inner_size(900.0, 600.0);
+                // maximized() is desktop-only; it does not exist on Android.
+                #[cfg(desktop)]
+                let builder = builder.maximized(true);
+                builder.build()?;
             }
             Ok(())
         })
