@@ -34,13 +34,10 @@ Available as a **native desktop application** (Windows), a **native mobile app**
 
 ### 📱 Android Mobile App
 
-<div align="center">
-
-| Mobile Dashboard | Dividend Calendar | Day Details Drawer | API Setup |
-| :---: | :---: | :---: | :---: |
-| <img src="docs/assets/mobile-dashboard.jpg" width="220" alt="Mobile Dashboard" /> | <img src="docs/assets/mobile-calendar.jpg" width="220" alt="Mobile Calendar" /> | <img src="docs/assets/mobile-calendar-details.jpg" width="220" alt="Mobile Calendar Details" /> | <img src="docs/assets/mobile-settings.jpg" width="220" alt="Mobile Settings" /> |
-
-</div>
+The Android app is the **same Tauri + Rust build as the desktop**: the Rust core
+runs the API on the device, the React app is served from it, and the data lives
+in the app-private directory. The phone shows the desktop layout — a dedicated
+mobile layout is on the backlog.
 
 ---
 
@@ -52,7 +49,7 @@ Get the pre-compiled standalone app directly from [GitHub Releases](https://gith
 | :--- | :--- | :--- |
 | 🪟 **Windows** | [`DivYield-Windows.msi`](https://github.com/sunilsankar/DivYield/releases) | MSI Installer with custom directory, Desktop shortcut, and uninstaller |
 | 🍏 **macOS** | [`DivYield-macOS-Universal.dmg`](https://github.com/sunilsankar/DivYield/releases) | Universal DMG (Apple Silicon & Intel), drag-to-Applications |
-| 📱 **Android** | [`DivYield-Android.apk`](https://github.com/sunilsankar/DivYield/releases) | Standalone APK, on-device SQLite, hardware SecureStore |
+| 📱 **Android** | [`DivYield-Android.apk`](https://github.com/sunilsankar/DivYield/releases) | Tauri + Rust build, on-device SQLite, same UI as the desktop app |
 | 🌐 **Web** | Self-hosted via Axum + Vite | Local browser dashboard at `localhost:8000` |
 
 ---
@@ -61,15 +58,13 @@ Get the pre-compiled standalone app directly from [GitHub Releases](https://gith
 
 ### 🛡️ 1. Strict Read-Only Security & App Lock
 - **No Mutation Capability**: Code-level allowlist explicitly blocks and rejects order placement, buying, selling, or money transfers.
-- **Encrypted Storage**: Credentials are never stored in browser storage (`localStorage`) or plaintext database. Desktop uses an **AES-256 Fernet encrypted file** (`data/.secrets.enc`, key stored with `0600` permissions), and mobile uses **Android Keystore** (`expo-secure-store`).
+- **Encrypted Storage**: Credentials are never stored in browser storage (`localStorage`) or plaintext database. Every platform uses an **AES-256 Fernet encrypted file** (`data/.secrets.enc`, key stored with `0600` permissions).
 - **Desktop Password Protection**: Lock the desktop app with an encrypted local password and instant lock button.
-- **Mobile Biometric & PIN Security**: Android app supports native biometric unlock (Fingerprint / Face Unlock via `expo-local-authentication`) with a secure 4-digit PIN fallback and automatic background relock.
 - **Local-First Privacy**: Your portfolio and dividend history remain 100% on your device in SQLite (WAL mode).
 
-### 🔔 2. Upcoming Dividend Notifications (Android 10+)
-- **Automated Payout Alerts**: Schedules local 9:00 AM alarm notifications on the morning of forecasted dividend payment dates.
-- **Privacy-Preserving**: Runs 100% on-device via native Android alarm scheduler without remote push servers, tracking, or battery drain.
-- **Full Android 10+ Compatibility**: Handles Android 13+ `POST_NOTIFICATIONS` runtime permissions gracefully with fallback for Android 10–12.
+### 🔔 2. Upcoming Dividend Tracking
+- **Forecast & Received Tracking**: the calendar distinguishes between verified cash received from Trading 212 and upcoming forward dividend events enriched by Yahoo Finance.
+- **On-Device Only**: no push servers, no tracking, no battery drain — the forecast comes from the same sync that runs on your device.
 
 ### 📅 3. Visual Dividend Calendar
 - **Interactive 31-Day Grid**: Visual calendar showing payment dates, individual ticker payouts, day totals, company names, and direct Trading 212 CDN stock logos.
@@ -77,7 +72,7 @@ Get the pre-compiled standalone app directly from [GitHub Releases](https://gith
 - **Smart Month Selection**: Auto-jumps to active dividend months and features day drawers to inspect high-volume payout dates.
 
 ### 🧾 4. Order & Activity History
-- **Read-Only Activity Log**: Android displays synchronized Trading 212 orders, dividend receipts, deposits, withdrawals, and interest.
+- **Read-Only Activity Log**: shows synchronized Trading 212 orders, dividend receipts, deposits, withdrawals, and interest.
 - **Simple Filters**: Switch between all activity, order executions, and cash/dividend history.
 
 ### ⚖️ 5. Portfolio Diversification & Risk Engine
@@ -136,8 +131,8 @@ DivYield requires an **API Key** and **API Secret** generated from your Trading 
 ┌────────────────────────────────────────────────────────┐
 │               DivYield Client Interfaces               │
 ├──────────────────────────┬─────────────────────────────┤
-│   Desktop (Tauri + Rust) │    Mobile (React Native)    │
-│   Axum + React 19        │    Expo SDK 57 + SQLite     │
+│   Desktop (Tauri + Rust) │    Mobile (Tauri + Rust)    │
+│   Axum + React 19        │    Axum + React 19 (APK)    │
 └────────────┬─────────────┴──────────────┬──────────────┘
              │                            │
    HTTP Read-Only Requests        Native API Requests
@@ -146,7 +141,7 @@ DivYield requires an **API Key** and **API Secret** generated from your Trading 
 │                 External Providers                     │
 ├────────────────────────────┬───────────────────────────┤
 │  Trading 212 API (v0)      │  Yahoo Finance (chart +   │
-│  Read-Only Allowlist       │  search endpoints, 3 req/s)│
+│  Read-Only Allowlist       │  search endpoints, 6 req/s)│
 └────────────────────────────┴───────────────────────────┘
 ```
 
@@ -154,9 +149,9 @@ DivYield requires an **API Key** and **API Secret** generated from your Trading 
   - **Frontend**: Vite, React 19, TypeScript, Tailwind CSS v4, Recharts, Lucide Icons.
   - **Backend**: Rust 2021, `axum`, `tokio`, `rusqlite` (bundled SQLite, WAL mode), `reqwest`.
   - **Packaging**: Tauri v2 for the desktop shell and the Windows MSI / macOS DMG installers.
-- **Mobile**:
-  - **Framework**: React Native 0.86, Expo SDK 57, TypeScript, Material Design 3.
-  - **Persistence**: `expo-sqlite` (local on-device database), `expo-secure-store` (hardware keychain).
+- **Mobile (Android)**:
+  - **Same stack**: Tauri v2 + the same Rust core and React app; the phone serves the API on `127.0.0.1:1430` and loads it in the system webview.
+  - **Persistence**: SQLite in the app-private directory (`/data/data/com.divyield.app/files`).
 
 ---
 
@@ -194,11 +189,14 @@ cd frontend && npm run build && cd ..
 cd rust && cargo run --release
 ```
 
-### 5. Mobile App Setup (Expo)
+### 5. Android App Setup (Tauri)
 ```bash
-cd mobile
-npm install
-npx expo start
+# Requires: JDK 17, Android SDK + NDK, rustup android targets
+rustup target add aarch64-linux-android x86_64-linux-android
+export ANDROID_HOME="$HOME/Library/Android/sdk"
+
+cd frontend && npm run build && cd ..
+cd rust && ../frontend/node_modules/.bin/tauri android build --apk
 ```
 
 ---
@@ -223,7 +221,7 @@ npm --prefix frontend test -- --run
 DivYield/
 ├── .github/workflows/       # CI/CD: Automated Windows and Android release pipeline
 ├── assets/                  # Brand SVG, PNG, ICO, and ICNS assets
-├── rust/                    # Rust backend + Tauri desktop shell
+├── rust/                    # Rust backend + Tauri desktop & Android shells
 │   ├── src/
 │   │   ├── main.rs          # CLI entrypoint (--port, --server-only, --worker-once)
 │   │   ├── lib.rs           # Axum router (/api/v1) and embedded SPA serving
@@ -233,6 +231,7 @@ DivYield/
 │   │   ├── routes/          # API v1 routes (portfolio, dividends, analytics, ...)
 │   │   └── yahoo.rs         # Yahoo chart/search client with rate limiting
 │   ├── tests/               # Rust integration tests
+│   └── gen/android/         # Generated Tauri Android project (committed)
 ├── frontend/
 │   ├── src/
 │   │   ├── components/      # UI components (dashboard, calendar, holdings, etc.)
@@ -240,7 +239,7 @@ DivYield/
 │   │   ├── hooks/           # useBodyScrollLock and responsive utilities
 │   │   └── lib/api.ts       # Type-safe client for API v1
 │   └── tests/               # Frontend Vitest suites
-├── mobile/                  # Native Android React Native Expo application
+├── mobile/                  # Legacy React Native app (kept until the Tauri APK is tested on a device)
 │   ├── src/
 │   │   ├── components/      # Material 3 screens (Dashboard, Calendar, History, Holdings)
 │   │   └── services/        # Local SQLite database & secure credentials storage

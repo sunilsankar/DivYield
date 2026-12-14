@@ -90,8 +90,8 @@ The user does not manually enter normal holdings or tickers.
 - Vitest
 - Playwright
 
-### Mobile later
-- React Native + Expo
+### Mobile
+- Tauri v2 (Android; the same Rust core and React frontend as the desktop)
 - Android + iOS
 - Same versioned Axum API
 
@@ -118,7 +118,7 @@ Do not introduce Next.js, PostgreSQL, Prisma, Docker, or unnecessary infrastruct
 
 Web: `Vite React → Axum → Providers/SQLite`
 
-Future mobile: `React Native → Axum → Providers/SQLite`
+Mobile: `Tauri → Axum → Providers/SQLite` (same Rust core, per-device database)
 
 Provider integration logic must not be duplicated in mobile apps.
 

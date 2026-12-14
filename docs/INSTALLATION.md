@@ -17,7 +17,7 @@ If you just want to run DivYield without compiling from source, download the pre
 
 | Platform | Recommended Installer | Details |
 |---|---|---|
-| **Android (10+)** | `DivYield-Android.apk` | Standalone APK for Android phones and tablets. Direct side-load install. Built with Expo, Material 3, and on-device SQLite. |
+| **Android (7.0+)** | `DivYield-Android.apk` | Standalone APK for Android phones and tablets. Direct side-load install. Built with Tauri v2 + Rust (same app as the desktop), on-device SQLite. |
 | **Windows 10 / 11** | `DivYield-Windows.msi` | Native Windows Installer. Installs to Program Files with Start Menu and Desktop shortcuts and uninstaller. *(Portable `DivYield-Windows.zip` also available)* |
 | **macOS (Universal)** | `DivYield-macOS-Universal.dmg` | Native Universal disk image for both Apple Silicon (M1/M2/M3/M4) and Intel Macs. Drag to Applications. *(Portable `DivYield-macOS-Universal.zip` also available)* |
 
@@ -143,9 +143,9 @@ cd rust
 
 ---
 
-## Building & Installing Android Mobile Application
+## Building & Installing the Android Application
 
-DivYield includes a complete native Android application built with **React Native**, **Expo SDK 57**, **Material Design 3**, and **on-device SQLite** (`expo-sqlite`).
+DivYield ships an Android application built with **Tauri v2** and the **same Rust core and React frontend as the desktop app**. The Rust process runs the API on the device (`127.0.0.1:1430`), the webview loads it, and the database lives in the app-private directory. The phone shows the desktop layout; a dedicated mobile layout is on the backlog.
 
 ### 1. Installing Pre-Built APK on Your Phone
 
@@ -153,29 +153,29 @@ DivYield includes a complete native Android application built with **React Nativ
 2. Open the downloaded `.apk` file using your file manager or browser download manager.
 3. If prompted with *"For your security, your phone is not allowed to install unknown apps from this source"*, tap **Settings** and toggle **Allow from this source**.
 4. Tap **Install** and then **Open**.
-5. Go to **Settings** in the bottom navigation bar to configure your Trading 212 API key with read-only permissions and tap **Sync Now**.
+5. Open **Settings** in the sidebar, add your Trading 212 API key with read-only permissions, and tap **Sync Now**. The first sync also runs automatically at launch.
 
 ### 2. Building Android APK from Source
 
-Prerequisites: Node.js 20+, JDK 17, and Android SDK (platforms `android-34`+ and build-tools).
+Prerequisites: Node.js 20+, JDK 17, Android SDK (platform `android-37`, build-tools `36.0.0`, NDK `28.2.13676358`) and the Rust Android targets.
 
 ```bash
-cd mobile
+# 1. Rust Android targets
+rustup target add aarch64-linux-android x86_64-linux-android
+export ANDROID_HOME="$HOME/Library/Android/sdk"
 
-# 1. Install dependencies
-npm ci
+# 2. Build the frontend (the SPA is embedded in the binary)
+cd frontend && npm ci && npm run build && cd ..
 
-# 2. Generate native Android Gradle project
-npx expo prebuild --platform android --no-install
-
-# 3. Compile standalone release APK
-cd android
-chmod +x gradlew
-./gradlew assembleRelease -x lint -x lintVitalRelease -x lintVitalAnalyzeRelease
+# 3. Build the APK
+cd rust
+../frontend/node_modules/.bin/tauri android build --apk
 
 # 4. The output APK is generated at:
-# mobile/android/app/build/outputs/apk/release/app-release.apk
+# rust/gen/android/app/build/outputs/apk/universal/release/app-universal-release.apk
 ```
+
+`--target x86_64` builds the emulator ABI only, `--target aarch64` the phone ABI.
 
 ---
 

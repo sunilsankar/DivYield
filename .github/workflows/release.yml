@@ -188,31 +188,38 @@ jobs:
         with:
           node-version: "24"
           cache: "npm"
-          cache-dependency-path: mobile/package-lock.json
+          cache-dependency-path: frontend/package-lock.json
 
-      - name: Install Mobile Dependencies
-        working-directory: ./mobile
+      - name: Install Frontend Dependencies
+        working-directory: ./frontend
         run: npm ci
 
-      - name: Ensure React Native Gradle Plugin Integrity
-        working-directory: ./mobile
-        run: |
-          if [ ! -f "node_modules/@react-native/gradle-plugin/settings.gradle.kts" ]; then
-            curl -sL https://registry.npmjs.org/@react-native/gradle-plugin/-/gradle-plugin-0.86.3.tgz | tar -xzf - --strip-components=1 -C node_modules/@react-native/gradle-plugin
-          fi
+      - name: Build Frontend
+        working-directory: ./frontend
+        run: npm run build
 
-      - name: Prebuild Native Android Project
-        working-directory: ./mobile
-        run: npx expo prebuild --platform android --no-install
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
 
-      - name: Build Android Release APK
-        working-directory: ./mobile/android
+      - name: Install Android SDK Packages
         run: |
-          chmod +x gradlew
-          ./gradlew assembleRelease -x lint -x lintVitalRelease -x lintVitalAnalyzeRelease --no-daemon --parallel -Dorg.gradle.jvmargs="-Xmx4g"
+          yes | sdkmanager --licenses > /dev/null
+          sdkmanager "platform-tools" "platforms;android-37.0" "build-tools;36.0.0" "ndk;28.2.13676358" "cmake;3.22.1"
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-android,i686-linux-android,x86_64-linux-android
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+
+      - name: Build Android APK (Tauri)
+        working-directory: ./rust
+        run: ../frontend/node_modules/.bin/tauri android build --apk --ci
 
       - name: Prepare APK Asset
-        run: cp mobile/android/app/build/outputs/apk/release/app-release.apk DivYield-Android.apk
+        run: cp rust/gen/android/app/build/outputs/apk/universal/release/app-universal-release.apk DivYield-Android.apk
 
       - name: Upload Android Release Asset
         uses: actions/upload-artifact@v4
