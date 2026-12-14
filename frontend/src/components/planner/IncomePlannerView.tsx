@@ -532,7 +532,7 @@ export const IncomePlannerView: React.FC<IncomePlannerViewProps> = () => {
                       <div className="flex items-center gap-2 flex-wrap">
                         <StockLogo ticker={suggestion.ticker} name={suggestion.name} size="sm" />
                         <span className="font-bold text-slate-900 text-xs">
-                          {suggestion.ticker}
+                          {suggestion.ticker.replace(/_EQ$/, "")}
                         </span>
                         <span className="text-[9px] font-semibold uppercase px-1.5 py-0.5 rounded bg-slate-200/70 text-slate-600">
                           {suggestion.instrument_type}
