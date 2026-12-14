@@ -24,8 +24,8 @@ import {
   getCredentials,
   saveCredentials,
   hasCredentials,
+  testCredentials,
 } from '../../services/secureStore';
-import { Trading212Client } from '../../services/trading212';
 import {
   disableNotifications,
   isNotificationsEnabled,
@@ -247,13 +247,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onRefreshData }) => 
     setIsTesting(true);
     setTestResult(null);
 
-    const client = new Trading212Client({
-      apiKey,
-      apiSecret,
-      environment: isDemo ? 'demo' : 'live',
-    });
-
-    const res = await client.testConnection();
+    const res = await testCredentials(apiKey, apiSecret, isDemo ? 'demo' : 'live');
     setIsTesting(false);
     setTestResult(res);
   };

@@ -19,7 +19,6 @@ import {
   getDividends,
   getHoldings,
   getPortfolioSummary,
-  getSetting,
   getTransactions,
 } from './src/services/database';
 import { hasCredentials } from './src/services/secureStore';
@@ -99,7 +98,7 @@ function MainApp() {
       const cp = await getClosedPositions();
       const d = await getDividends();
       const tx = await getTransactions(2000);
-      const ls = await getSetting('last_synced', '');
+      const ls = s.last_synced ?? '';
 
       setSummary(s);
       setHoldings(h);
