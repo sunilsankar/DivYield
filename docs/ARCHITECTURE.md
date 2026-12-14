@@ -146,7 +146,7 @@ flowchart TB
 
 ### 2.3 API Gateway (`rust/src/lib.rs`)
 - Standardized under versioned prefix **`/api/v1`**.
-- Fully decoupled: supports the React frontend, the desktop shell and the Android shell (both Tauri) — one API, one database schema.
+- Fully decoupled: supports the React frontend, the desktop shell (Tauri) and the Android app (React Native) — one API, one database schema.
 - CORS configured for local clients (`http://localhost:5173`, `http://127.0.0.1:*`).
 
 ---

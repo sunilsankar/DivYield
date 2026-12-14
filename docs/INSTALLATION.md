@@ -17,7 +17,7 @@ If you just want to run DivYield without compiling from source, download the pre
 
 | Platform | Recommended Installer | Details |
 |---|---|---|
-| **Android (7.0+)** | `DivYield-Android.apk` | Standalone APK for Android phones and tablets. Direct side-load install. Built with Tauri v2 + Rust (same app as the desktop), on-device SQLite. |
+| **Android (7.0+)** | `DivYield-Android.apk` | Standalone APK for Android phones and tablets. Direct side-load install. React Native app with the Rust core (same API and database as the desktop), on-device SQLite. |
 | **Windows 10 / 11** | `DivYield-Windows.msi` | Native Windows Installer. Installs to Program Files with Start Menu and Desktop shortcuts and uninstaller. *(Portable `DivYield-Windows.zip` also available)* |
 | **macOS (Universal)** | `DivYield-macOS-Universal.dmg` | Native Universal disk image for both Apple Silicon (M1/M2/M3/M4) and Intel Macs. Drag to Applications. *(Portable `DivYield-macOS-Universal.zip` also available)* |
 
@@ -145,7 +145,7 @@ cd rust
 
 ## Building & Installing the Android Application
 
-DivYield ships an Android application built with **Tauri v2** and the **same Rust core and React frontend as the desktop app**. The Rust process runs the API on the device (`127.0.0.1:1430`), the webview loads it, and the database lives in the app-private directory. The phone shows the desktop layout; a dedicated mobile layout is on the backlog.
+DivYield ships an Android application built with **React Native** (the app in `mobile/`) and the **same Rust core as the desktop app**. The Rust core runs inside the app process and serves the API on `127.0.0.1:1430`; the database lives in the app-private directory.
 
 ### 1. Installing Pre-Built APK on Your Phone
 
@@ -157,25 +157,25 @@ DivYield ships an Android application built with **Tauri v2** and the **same Rus
 
 ### 2. Building Android APK from Source
 
-Prerequisites: Node.js 20+, JDK 17, Android SDK (platform `android-37`, build-tools `36.0.0`, NDK `28.2.13676358`) and the Rust Android targets.
+Prerequisites: Node.js 20+, JDK 17, Android SDK (NDK `28.2.13676358`) and the Rust Android targets.
 
 ```bash
 # 1. Rust Android targets
-rustup target add aarch64-linux-android x86_64-linux-android
+rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android
 export ANDROID_HOME="$HOME/Library/Android/sdk"
 
-# 2. Build the frontend (the SPA is embedded in the binary)
-cd frontend && npm ci && npm run build && cd ..
+# 2. Build the Rust core for every ABI
+tools/build-android-libs.sh
 
-# 3. Build the APK
-cd rust
-../frontend/node_modules/.bin/tauri android build --apk
+# 3. Build the native project (the config plugin copies the core into jniLibs)
+cd mobile && npm ci && npx expo prebuild --platform android --no-install && cd ..
 
-# 4. The output APK is generated at:
-# rust/gen/android/app/build/outputs/apk/universal/release/app-universal-release.apk
+# 4. Build the APK
+cd mobile/android && ./gradlew assembleRelease
+
+# 5. The output APK is generated at:
+# mobile/android/app/build/outputs/apk/release/app-release.apk
 ```
-
-`--target x86_64` builds the emulator ABI only, `--target aarch64` the phone ABI.
 
 ---
 

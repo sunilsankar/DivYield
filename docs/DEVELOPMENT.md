@@ -69,34 +69,46 @@ Two versions are in play:
 Keep both files in `rust/` on the same version; the Tauri CLI rewrites
 `Cargo.toml` when they differ.
 
-## Android (Tauri)
+## Android (React Native app + Rust core)
 
-The Android app is the same Rust core and React frontend as the desktop. On
-Android the Rust side is a **cdylib loaded by the Kotlin activity** — `main()`
-does not run, the entry point is `#[cfg_attr(mobile, tauri::mobile_entry_point)] pub fn run()` in `rust/src/lib.rs`. The server binds the **fixed** port `1430` and the webview URL comes from `rust/tauri.android.conf.json` (`http://127.0.0.1:1430`). The database and the encrypted secrets live in `/data/data/com.divyield.app/files`.
+The Android app is the **React Native app** in `mobile/` (Expo, RN 0.86) — the
+same layout it always had. The Rust side is the same core as the desktop,
+built as a **cdylib without the Tauri shell** and loaded by the Kotlin
+application: `Core.start()` (`Java_com_divyield_app_Core_start` in
+`rust/src/lib.rs`) starts the API on the **fixed** port `1430`, and the app
+reads it from `http://127.0.0.1:1430`. The database and the encrypted secrets
+live in `/data/data/com.divyield.app/files`.
 
 ```bash
-rustup target add aarch64-linux-android x86_64-linux-android
+rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android
 export ANDROID_HOME="$HOME/Library/Android/sdk"
 
-cd frontend && npm run build && cd ..
-cd rust && ../frontend/node_modules/.bin/tauri android build --apk --target x86_64
+# 1. the core (Rust) for every ABI -> mobile/android-libs/<abi>/libdivyield.so
+tools/build-android-libs.sh
+
+# 2. the native project; the config plugin copies the core into jniLibs
+cd mobile && npm ci && npx expo prebuild --platform android --no-install && cd ..
+
+# 3. the APK
+cd mobile/android && ./gradlew assembleRelease
 ```
 
-`--target` takes an ABI name (`aarch64`, `armv7`, `i686`, `x86_64`), not a Rust triple. The APK lands in `rust/gen/android/app/build/outputs/apk/universal/release/`.
+The APK lands in `mobile/android/app/build/outputs/apk/release/`. The launcher
+icon comes from `mobile/assets/android-icon-*.png` (the DivYield logo);
+`mobile/app.json` points the adaptive icon at them.
 
 Emulator smoke test:
 
 ```bash
 ~/Library/Android/sdk/emulator/emulator -avd dytest64 -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot -port 5554 &
 adb wait-for-device && adb shell getprop sys.boot_completed
-adb install -r rust/gen/android/app/build/outputs/apk/universal/release/app-universal-release.apk
+adb install -r mobile/android/app/build/outputs/apk/release/app-release.apk
 adb shell am start -n com.divyield.app/.MainActivity
 adb logcat -b crash          # must be empty
 adb shell 'printf "GET /api/v1/health HTTP/1.0\r\n\r\n" | toybox nc 127.0.0.1 1430'
 ```
 
-`shortcut:` the Android data dir is the hardcoded `/data/data/com.divyield.app/files` (the application id is fixed in the generated Gradle project); upgrade to a JNI `getFilesDir()` call if the id ever becomes configurable. The release APK is signed with the React Native debug key so it installs over the previously published app — replace it with a real release key before any store release.
+`shortcut:` the Android data dir is the hardcoded `/data/data/com.divyield.app/files` (the application id is fixed in `mobile/app.json`); upgrade to a JNI `getFilesDir()` call if the id ever becomes configurable. The release APK is signed with the React Native debug key so it installs over the previously published app — replace it with a real release key before any store release. The app talks to the core over plain HTTP on the loopback interface; upgrade to TLS if the core ever leaves the device.
 
 ## Tests
 
