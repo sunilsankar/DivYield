@@ -8,6 +8,8 @@ description = "DivYield backend and desktop shell"
 [lib]
 name = "divyield"
 path = "src/lib.rs"
+# The Android build loads the library into the Kotlin activity.
+crate-type = ["staticlib", "cdylib", "rlib"]
 
 [[bin]]
 name = "divyield"
@@ -38,6 +40,9 @@ sha2 = "0.10"
 tauri = { version = "2", features = [] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "time"] }
 tower-http = { version = "0.6", features = ["cors"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+ndk-context = "0.1"
 
 [dev-dependencies]
 http-body-util = "0.1"

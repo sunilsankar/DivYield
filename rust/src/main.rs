@@ -30,12 +30,11 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
     }
 
-    let rt = tokio::runtime::Builder::new_multi_thread()
-        .enable_all()
-        .build()?;
-
     if worker_once {
         // Headless single sync run, used by the Windows scheduled task.
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .build()?;
         let state = divyield::build_state(&divyield::config::db_path())?;
         let result = rt.block_on(divyield::services::combined_sync::run_combined_sync(
             &state.db,
@@ -46,38 +45,10 @@ fn main() -> Result<(), Box<dyn Error>> {
         return Ok(());
     }
 
-    let (listener, router, state) = rt.block_on(divyield::bind(port))?;
-    let bound_port = listener.local_addr()?.port();
-    divyield::log_info!("DivYield API listening on http://127.0.0.1:{bound_port}");
-
-    rt.spawn(async move {
-        divyield::services::scheduler::spawn_scheduler(state.clone());
-        if let Err(err) = axum::serve(listener, router).await {
-            divyield::log_error!("server error: {err}");
-        }
-    });
-
     if server_only {
         // Headless mode for the parity harness and CI.
-        rt.block_on(async { std::future::pending::<()>().await });
-        return Ok(());
+        return divyield::serve_only(port);
     }
 
-    tauri::Builder::default()
-        .setup(move |app| {
-            let url = tauri::Url::parse(&format!("http://127.0.0.1:{bound_port}"))?;
-            tauri::WebviewWindowBuilder::new(
-                app.handle(),
-                "main",
-                tauri::WebviewUrl::External(url),
-            )
-            .title("DivYield")
-            .inner_size(1280.0, 800.0)
-            .min_inner_size(900.0, 600.0)
-            .maximized(true)
-            .build()?;
-            Ok(())
-        })
-        .run(tauri::generate_context!())
-        .map_err(|err| -> Box<dyn Error> { Box::new(err) })
+    divyield::run_app(port, true)
 }

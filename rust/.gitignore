@@ -1,2 +1,3 @@
 /target
-/gen
+# The Android project is part of the repo; only the generated schemas are not.
+/gen/schemas

@@ -88,12 +88,21 @@ impl SyncState {
     }
 }
 
+/// True when the last sync is missing or older than `max_age`.
+///
+/// Used by the Android launch sync: a fresh install has no `last_synced`.
+pub fn sync_is_stale(last_synced: Option<&str>, max_age: chrono::Duration) -> bool {
+    match last_synced.and_then(|value| chrono::DateTime::parse_from_rfc3339(value).ok()) {
+        Some(time) => Utc::now().signed_duration_since(time) > max_age,
+        None => true,
+    }
+}
+
 /// Spawn the pipeline in the background. False when a sync is already running.
 ///
 /// The running flag is claimed synchronously, so the caller can report
 /// "started" without the risk of a status poll racing the worker.
-pub fn spawn_sync(pool: &DbPool, state: &Arc<SyncState>, source: &'static str) -> bool {
-    if !state.begin() {
+pub fn spawn_sync(pool: &DbPool, state: &Arc<SyncState>, source: &'static str) -> bool {    if !state.begin() {
         return false;
     }
     let pool = pool.clone();
@@ -275,4 +284,26 @@ async fn run_pipeline(pool: &DbPool, state: &Arc<SyncState>, source: &str) -> Va
         "last_synced": now_iso,
         "error": t212_res.error,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stale_without_a_previous_sync() {
+        assert!(sync_is_stale(None, chrono::Duration::hours(24)));
+    }
+
+    #[test]
+    fn stale_after_the_max_age() {
+        let old = (Utc::now() - chrono::Duration::hours(30)).to_rfc3339();
+        assert!(sync_is_stale(Some(&old), chrono::Duration::hours(24)));
+    }
+
+    #[test]
+    fn fresh_within_the_max_age() {
+        let now = Utc::now().to_rfc3339();
+        assert!(!sync_is_stale(Some(&now), chrono::Duration::hours(24)));
+    }
 }

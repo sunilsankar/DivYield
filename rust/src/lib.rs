@@ -252,6 +252,110 @@ pub async fn bind(port: u16) -> Result<(TcpListener, Router, AppState), Box<dyn 
     Ok((listener, router, state))
 }
 
+/// The Android webview loads the app from this fixed port; the URL lives in
+/// `rust/tauri.android.conf.json`.
+pub const ANDROID_PORT: u16 = 1430;
+
+/// Binds the API server and serves it on the runtime; returns the bound port.
+fn start_server(
+    rt: &tokio::runtime::Runtime,
+    port: u16,
+) -> Result<(u16, AppState), Box<dyn std::error::Error>> {
+    let (listener, router, state) = rt.block_on(bind(port))?;
+    let bound_port = listener.local_addr()?.port();
+    log_info!("DivYield API listening on http://127.0.0.1:{bound_port}");
+    let scheduler_state = state.clone();
+    rt.spawn(async move {
+        services::scheduler::spawn_scheduler(scheduler_state);
+        if let Err(err) = axum::serve(listener, router).await {
+            log_error!("server error: {err}");
+        }
+    });
+    Ok((bound_port, state))
+}
+
+/// Serves the API without a window (headless mode for CI and the parity harness).
+pub fn serve_only(port: u16) -> Result<(), Box<dyn std::error::Error>> {
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()?;
+    start_server(&rt, port)?;
+    rt.block_on(async { std::future::pending::<()>().await });
+    Ok(())
+}
+/// Starts the API server and the Tauri window.
+///
+/// On the desktop the window is created here, pointing at the port the server
+/// actually bound to. On Android the window comes from the config
+/// (`tauri.android.conf.json`) and `desktop_window` is false.
+pub fn run_app(
+    port: u16,
+    desktop_window: bool,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()?;
+    let (bound_port, state) = start_server(&rt, port)?;
+
+    // The phone syncs once at launch when the data is stale; the desktop keeps
+    // its manual/daily schedule.
+    maybe_launch_sync(&rt, state);
+
+    tauri::Builder::default()
+        .setup(move |app| {
+            if desktop_window {
+                let url = tauri::Url::parse(&format!("http://127.0.0.1:{bound_port}"))?;
+                tauri::WebviewWindowBuilder::new(
+                    app.handle(),
+                    "main",
+                    tauri::WebviewUrl::External(url),
+                )
+                .title("DivYield")
+                .inner_size(1280.0, 800.0)
+                .min_inner_size(900.0, 600.0)
+                .maximized(true)
+                .build()?;
+            }
+            Ok(())
+        })
+        .run(tauri::generate_context!())
+        .map_err(|err| -> Box<dyn std::error::Error> { Box::new(err) })
+}
+
+/// Mobile entry point: on Android the Rust library is loaded by the Kotlin
+/// activity, so `main()` never runs there.
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    if let Err(err) = run_app(ANDROID_PORT, false) {
+        log_error!("failed to start DivYield: {err}");
+    }
+}
+
+/// Syncs once when the app starts, if credentials exist and the data is stale.
+#[cfg(target_os = "android")]
+async fn launch_sync(state: AppState) {
+    let Ok(conn) = state.db.get() else {
+        return;
+    };
+    let last_synced = db::setting_opt(&conn, "last_synced");
+    drop(conn);
+    if secrets::get_trading212_credentials().is_none() {
+        return;
+    }
+    if services::combined_sync::sync_is_stale(last_synced.as_deref(), chrono::Duration::hours(24)) {
+        log_info!("launch sync started");
+        services::combined_sync::spawn_sync(&state.db, &state.sync_state, "AUTO");
+    }
+}
+
+#[cfg(target_os = "android")]
+fn maybe_launch_sync(rt: &tokio::runtime::Runtime, state: AppState) {
+    rt.spawn(launch_sync(state));
+}
+
+#[cfg(not(target_os = "android"))]
+fn maybe_launch_sync(_rt: &tokio::runtime::Runtime, _state: AppState) {}
+
 /// Serves the embedded React build; unknown paths fall back to index.html (SPA).
 async fn fallback(uri: Uri) -> Response {
     let path = uri.path().trim_start_matches('/');
