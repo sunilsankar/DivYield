@@ -69,9 +69,27 @@ export function mapT212ToYahoo(ticker: string): string {
 // Rate limiter: delay between external requests to avoid 429
 const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
-export async function fetchWithRetry(url: string, retries = 2, delayMs = 350): Promise<any> {
-  // ponytail: in-memory pacing lock, fine for sequential sync on mobile
-  await delay(delayMs);
+// Global pacer: keeps at least REQUEST_GAP_MS between two request starts
+// (~6 calls/sec), the same interval the desktop core uses for Yahoo
+// (rust/src/yahoo.rs).
+// ponytail: one pacing chain per provider; raise the gap if Yahoo answers 429.
+const REQUEST_GAP_MS = 167;
+let lastStart = 0;
+let chain: Promise<void> = Promise.resolve();
+
+function paceRequest(): Promise<void> {
+  chain = chain.then(async () => {
+    const wait = lastStart + REQUEST_GAP_MS - Date.now();
+    if (wait > 0) {
+      await new Promise((resolve) => setTimeout(resolve, wait));
+    }
+    lastStart = Date.now();
+  });
+  return chain;
+}
+
+export async function fetchWithRetry(url: string, retries = 2): Promise<any> {
+  await paceRequest();
   for (let i = 0; i <= retries; i++) {
     try {
       const res = await fetch(url, {
@@ -100,7 +118,7 @@ export async function fetchWithRetry(url: string, retries = 2, delayMs = 350): P
 export async function fetchSectorIndustry(yahooTicker: string): Promise<{ sector?: string; industry?: string }> {
   try {
     const url = `https://query2.finance.yahoo.com/v1/finance/search?q=${encodeURIComponent(yahooTicker)}`;
-    const data = await fetchWithRetry(url, 1, 250);
+    const data = await fetchWithRetry(url, 1);
     const quote = data?.quotes?.find((q: any) => q.symbol === yahooTicker || q.symbol?.startsWith(yahooTicker)) || data?.quotes?.[0];
     return {
       sector: quote?.sector || undefined,
@@ -209,8 +227,7 @@ export async function enrichInstrument(
       fetchSectorIndustry(yahooTicker),
       fetchWithRetry(
         `https://query2.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(yahooTicker)}?interval=1mo&range=max&events=div`,
-        2,
-        300
+        2
       ),
     ]);
 

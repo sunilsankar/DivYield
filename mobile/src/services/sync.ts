@@ -53,9 +53,30 @@ export async function runSync(onProgress?: (progress: SyncProgress) => void): Pr
 
     const client = new Trading212Client(creds);
 
+    // Fetch every Trading 212 source at once: the requests are independent and
+    // the client paces them.
+    // ponytail: one parallel round; the desktop core fetches the same sources
+    // one after another.
+    const safe = async <T,>(label: string, promise: Promise<T>, fallback: T): Promise<T> => {
+      try {
+        return await promise;
+      } catch (e) {
+        console.warn(`${label}:`, e);
+        return fallback;
+      }
+    };
+
+    updateProgress(1, 'Fetching account, portfolio & history...');
+    const [cash, instruments, portfolio, rawOrders, rawCashTxs, rawDividends] = await Promise.all([
+      client.getCash(),
+      safe('Metadata fetch fallback', client.getInstruments(), []),
+      client.getPortfolio(),
+      safe('Orders fetch warning', client.getAllOrders(8), []),
+      safe('Cash transactions warning', client.getAllTransactions(8), []),
+      safe('Dividends fetch warning', client.getAllDividends(100), []),
+    ]);
+
     // Step 1: Cash balances
-    updateProgress(1, 'Fetching account balances & cash...');
-    const cash = await client.getCash();
     const accountCurrency = cash.currency || 'EUR';
     await setSetting('account_currency', accountCurrency);
     await setSetting('account_free_cash', String(cash.free || 0));
@@ -64,18 +85,6 @@ export async function runSync(onProgress?: (progress: SyncProgress) => void): Pr
 
     // Step 2: Instruments metadata
     updateProgress(2, 'Loading instrument metadata & ISINs...');
-    let instruments: Array<{
-      ticker: string;
-      name: string;
-      isin: string;
-      currencyCode: string;
-      type?: string;
-    }> = [];
-    try {
-      instruments = await client.getInstruments();
-    } catch (e) {
-      console.warn('Metadata fetch fallback:', e);
-    }
     const metaMap = new Map<string, { name: string; isin: string; currency: string; type?: string }>();
     const instrumentCurrencies = new Map<string, string>();
     for (const inst of instruments) {
@@ -108,7 +117,6 @@ export async function runSync(onProgress?: (progress: SyncProgress) => void): Pr
 
     // Step 3: Portfolio holdings & FX rates
     updateProgress(3, 'Synchronizing open holdings & live FX...');
-    const portfolio = await client.getPortfolio();
 
     // Derive FX rates (defaults match backend DEFAULT_FX_RATES)
     const rates: Record<string, number> = { EUR: 1.0, GBX: 0.0117, GBP: 1.17, USD: 0.90 };
@@ -166,12 +174,6 @@ export async function runSync(onProgress?: (progress: SyncProgress) => void): Pr
 
     // Step 4: Orders history
     updateProgress(4, 'Synchronizing filled orders...');
-    let rawOrders: any[] = [];
-    try {
-      rawOrders = await client.getAllOrders(8);
-    } catch (e) {
-      console.warn('Orders fetch warning:', e);
-    }
     const orderTxs: Transaction[] = [];
     for (const item of rawOrders) {
       const order = item.order || item;
@@ -206,12 +208,6 @@ export async function runSync(onProgress?: (progress: SyncProgress) => void): Pr
 
     // Step 5: Cash transactions (Deposits, interest, withdrawals)
     updateProgress(5, 'Synchronizing deposits & cash flow...');
-    let rawCashTxs: any[] = [];
-    try {
-      rawCashTxs = await client.getAllTransactions(8);
-    } catch (e) {
-      console.warn('Cash transactions warning:', e);
-    }
     const cashTxs: Transaction[] = [];
     for (const item of rawCashTxs) {
       const rawType = (item.type || '').toUpperCase();
@@ -240,12 +236,6 @@ export async function runSync(onProgress?: (progress: SyncProgress) => void): Pr
 
     // Step 6: Received Dividends
     updateProgress(6, 'Synchronizing received dividends...');
-    let rawDividends: any[] = [];
-    try {
-      rawDividends = await client.getAllDividends(100);
-    } catch (e) {
-      console.warn('Dividends fetch warning:', e);
-    }
     const divEvents: DividendEvent[] = [];
     for (const item of rawDividends) {
       const ticker = item.ticker;
@@ -284,7 +274,8 @@ export async function runSync(onProgress?: (progress: SyncProgress) => void): Pr
 
     // Step 7: Enrich with Yahoo Finance (sectors, industries, and future dividend projections)
     updateProgress(7, 'Enriching with Yahoo Finance (sectors & future dividends)...');
-    // ponytail: bounded concurrency of 3 balances sync speed with Yahoo rate limits; upgrade to persistent cache if user permits storage
+    // ponytail: bounded concurrency of 6 balances sync speed with Yahoo rate limits; upgrade to persistent cache if user permits storage
+    const ENRICH_WORKERS = 6;
     const enrichmentResults: Array<YahooEnrichmentResult | null> = new Array(holdings.length).fill(null);
     let nextIndex = 0;
     const worker = async () => {
@@ -299,7 +290,7 @@ export async function runSync(onProgress?: (progress: SyncProgress) => void): Pr
         }
       }
     };
-    await Promise.all(Array.from({ length: Math.min(3, holdings.length) }, worker));
+    await Promise.all(Array.from({ length: Math.min(ENRICH_WORKERS, holdings.length) }, worker));
 
     const holdingUpdates: Array<{
       ticker: string;
