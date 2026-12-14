@@ -26,6 +26,23 @@ async fn get_json(app: axum::Router, uri: &str) -> serde_json::Value {
     serde_json::from_str(&body).unwrap_or(serde_json::Value::Null)
 }
 
+async fn post_json(app: axum::Router, uri: &str, body: &str) -> (StatusCode, String) {
+    let res = app
+        .oneshot(
+            Request::builder()
+                .method(Method::POST)
+                .uri(uri)
+                .header("content-type", "application/json")
+                .body(Body::from(body.to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let status = res.status();
+    let text = res.into_body().collect().await.unwrap().to_bytes();
+    (status, String::from_utf8_lossy(&text).to_string())
+}
+
 fn contract_db(path: &std::path::Path) {
     let conn = Connection::open(path).unwrap();
     divyield::db::init(&conn).unwrap();
@@ -138,6 +155,29 @@ async fn export_endpoints_return_csv() {
         assert_eq!(status, StatusCode::OK);
         assert!(body.contains(needle), "{uri} missing {needle}");
     }
+}
+
+/// The candidate discovery of the Android app: the routes exist and the
+/// validation needs a ticker.
+#[tokio::test]
+async fn instrument_routes_validate_their_input() {
+    let dir = tempfile::tempdir().unwrap();
+    let db_path = dir.path().join("contract.db");
+    contract_db(&db_path);
+
+    let app = divyield::build_router(&db_path).unwrap();
+    let (status, body) = post_json(app, "/api/v1/instruments/validate", "{}").await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert!(body.contains("ticker"), "{body} missing the ticker error");
+
+    let app = divyield::build_router(&db_path).unwrap();
+    let (status, _) = post_json(
+        app,
+        "/api/v1/instruments/validate",
+        r#"{"ticker":""}"#,
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
 }
 
 /// Security audit: the API must stay read-only, there are no trading routes.

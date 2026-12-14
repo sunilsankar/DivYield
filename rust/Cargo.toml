@@ -14,6 +14,13 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 [[bin]]
 name = "divyield"
 path = "src/main.rs"
+required-features = ["desktop"]
+
+[features]
+default = ["desktop"]
+# The desktop shell (window + embedded SPA). The Android app runs the plain
+# API library inside the React Native app, so it does not need Tauri.
+desktop = ["dep:tauri"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
@@ -37,7 +44,7 @@ rusqlite = { version = "0.43", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 sha2 = "0.10"
-tauri = { version = "2", features = [] }
+tauri = { version = "2", features = [], optional = true }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "time"] }
 tower-http = { version = "0.6", features = ["cors"] }
 
