@@ -26,12 +26,14 @@ use tower_http::cors::CorsLayer;
 pub struct AppState {
     pub db: db::DbPool,
     pub sync_state: Arc<services::combined_sync::SyncState>,
+    pub discovery_state: Arc<services::future_investments::DiscoveryState>,
 }
 
 pub fn build_state(db_path: &Path) -> Result<AppState, Box<dyn std::error::Error>> {
     Ok(AppState {
         db: db::pool(db_path)?,
         sync_state: Arc::new(services::combined_sync::SyncState::new()),
+        discovery_state: Arc::new(services::future_investments::DiscoveryState::new()),
     })
 }
 
@@ -205,6 +207,18 @@ pub fn router(state: AppState) -> Router {
         .route(
             &format!("{prefix}/analytics/income-planner"),
             get(routes::analytics::get_income_planner),
+        )
+        .route(
+            &format!("{prefix}/instruments/candidates"),
+            get(routes::instruments::candidates),
+        )
+        .route(
+            &format!("{prefix}/instruments/discover"),
+            axum::routing::post(routes::instruments::discover),
+        )
+        .route(
+            &format!("{prefix}/instruments/discover/status"),
+            get(routes::instruments::discover_status),
         )
         .fallback(fallback)
         .layer(cors_layer())

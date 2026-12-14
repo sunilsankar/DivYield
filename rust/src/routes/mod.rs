@@ -5,6 +5,7 @@ pub mod data_tools;
 pub mod dividends;
 pub mod export;
 pub mod health;
+pub mod instruments;
 pub mod mappings;
 pub mod params;
 pub mod portfolio;

@@ -78,6 +78,9 @@ pub async fn check_and_run_auto_sync(state: &AppState) -> bool {
 
     if is_due {
         run_combined_sync(&state.db, &state.sync_state, "AUTO").await;
+        // The React Native app runs the dividend discovery as a second, separate
+        // job after the data sync; the same happens here.
+        crate::services::future_investments::spawn_discovery(state);
         return true;
     }
     false

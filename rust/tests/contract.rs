@@ -169,3 +169,20 @@ async fn no_trading_order_execution_routes_exist() {
         }
     }
 }
+
+#[tokio::test]
+async fn discovery_endpoints_report_their_state() {
+    let dir = tempfile::tempdir().unwrap();
+    let db_path = dir.path().join("contract.db");
+    contract_db(&db_path);
+
+    let app = divyield::build_router(&db_path).unwrap();
+    let status = get_json(app, "/api/v1/instruments/discover/status").await;
+    assert_eq!(status["is_syncing"], false);
+    assert!(status.get("count").is_some());
+
+    let app = divyield::build_router(&db_path).unwrap();
+    let candidates = get_json(app, "/api/v1/instruments/candidates").await;
+    assert_eq!(candidates["candidates"].as_array().unwrap().len(), 0);
+    assert_eq!(candidates["count"], 0);
+}

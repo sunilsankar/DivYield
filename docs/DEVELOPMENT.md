@@ -45,6 +45,17 @@ and dividends, then Yahoo Finance enrichment), so the UI polls
 killed. The SQLite lease in `sync_jobs` keeps a crashed run from blocking the
 next one for more than 10 minutes.
 
+## Future investment discovery
+
+A **separate** sync (`POST /api/v1/instruments/discover`) scans the Trading 212
+catalog and validates every stock and ETF against Yahoo Finance; the ones with
+a dividend paid in the last 460 days keep their payout days and months. The
+candidates are stored in the `future_investment_candidates` setting and the
+income planner uses them to suggest one instrument for every day of a month
+that has no dividend. The daily auto sync also runs the discovery.
+
+`shortcut:` one run validates 100 instruments; the rest needs the next run.
+
 ## Known limitations
 
 - **Yahoo Finance**: the backend uses Yahoo's public chart and search JSON

@@ -1,8 +1,9 @@
 use axum::extract::State;
 use axum::Json;
-use chrono::{Datelike, Local, NaiveDate};
+use chrono::{Datelike, Local, NaiveDate, Utc};
 use rusqlite::Connection;
 use serde::Serialize;
+use std::collections::{HashMap, HashSet};
 
 use crate::db;
 use crate::error::ApiError;
@@ -215,6 +216,8 @@ pub struct PlannerMonth {
     pub is_gap: bool,
     pub gap_amount: f64,
     pub recommendations: Vec<PlannerHoldingRecommendation>,
+    pub missing_days_count: i64,
+    pub missing_day_suggestions: Vec<crate::services::future_investments::MissingDaySuggestion>,
 }
 
 #[derive(Serialize)]
@@ -1131,19 +1134,21 @@ pub async fn get_income_planner(
     let end_date = format!("{end_y:04}-{end_m:02}-01");
 
     let mut stmt = conn.prepare(
-        "SELECT strftime('%Y-%m', payment_date) as yr_mo, ticker, status, amount
+        "SELECT strftime('%Y-%m', payment_date) as yr_mo, ticker, status, amount,
+                strftime('%d', payment_date) as day_num
          FROM dividend_events
          WHERE payment_date IS NOT NULL
            AND payment_date >= ?1 AND payment_date < ?2",
     )?;
     let mut rows = stmt.query(rusqlite::params![start_date, end_date])?;
-    let mut events: Vec<(String, String, String, f64)> = Vec::new();
+    let mut events: Vec<(String, String, String, f64, String)> = Vec::new();
     while let Some(row) = rows.next()? {
         events.push((
             row.get::<_, Option<String>>(0)?.unwrap_or_default(),
             row.get::<_, Option<String>>(1)?.unwrap_or_default(),
             row.get::<_, Option<String>>(2)?.unwrap_or_default(),
             row.get::<_, Option<f64>>(3)?.unwrap_or(0.0),
+            row.get::<_, Option<String>>(4)?.unwrap_or_default(),
         ));
     }
 
@@ -1208,7 +1213,17 @@ pub async fn get_income_planner(
         })
         .collect();
 
-    for (ym, ticker, status, amount) in events {
+    // Days of the month that already carry a dividend, the tickers we own and
+    // the instruments the discovery sync validated.
+    let mut paid_days: HashMap<String, HashSet<u32>> = HashMap::new();
+    let owned_tickers: HashSet<String> = holdings_list
+        .iter()
+        .map(|holding| holding.ticker.to_uppercase())
+        .collect();
+    let candidates = crate::services::future_investments::load_candidates(&state);
+    let today = Utc::now().date_naive();
+
+    for (ym, ticker, status, amount, day_num) in events {
         if let Some(entry) = monthly_data.iter_mut().find(|(key, _)| key == &ym) {
             if status == "RECEIVED" {
                 entry.1.received += amount;
@@ -1217,6 +1232,12 @@ pub async fn get_income_planner(
             }
             if !ticker.is_empty() && !entry.1.tickers.contains(&ticker) {
                 entry.1.tickers.push(ticker);
+            }
+        }
+        // Days of the month that already carry a dividend.
+        if let Ok(day) = day_num.parse::<u32>() {
+            if (1..=31).contains(&day) {
+                paid_days.entry(ym).or_default().insert(day);
             }
         }
     }
@@ -1303,6 +1324,24 @@ pub async fn get_income_planner(
             recs.truncate(5);
         }
 
+        // Days without any dividend and the instruments that could fill them.
+        let empty_days = paid_days.get(key).cloned().unwrap_or_default();
+        let days_in_month = crate::services::future_investments::days_in_month(
+            *year,
+            *month as u32,
+        )
+        .unwrap_or(30);
+        let missing_days_count = days_in_month.saturating_sub(empty_days.len() as u32) as i64;
+        let missing_day_suggestions =
+            crate::services::future_investments::suggestions_for_month(
+                key,
+                &empty_days,
+                &owned_tickers,
+                &candidates,
+                30,
+                today,
+            );
+
         planner_months.push(PlannerMonth {
             month: key.clone(),
             month_name,
@@ -1312,6 +1351,8 @@ pub async fn get_income_planner(
             is_gap,
             gap_amount: gap_amt,
             recommendations: recs,
+            missing_days_count,
+            missing_day_suggestions,
         });
     }
 

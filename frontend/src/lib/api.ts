@@ -15,6 +15,8 @@ import {
   NetherlandsTaxData,
   DiversificationResponse,
   IncomePlannerResponse,
+  FutureInvestmentCandidatesResponse,
+  FutureInvestmentDiscoveryStatus,
   Preferences,
 } from "../types";
 
@@ -287,6 +289,31 @@ export async function fetchIncomePlanner(): Promise<IncomePlannerResponse> {
   const res = await fetch(`${API_BASE}/analytics/income-planner`);
   if (!res.ok) {
     throw new Error(`Failed to load income planner data (${res.status})`);
+  }
+  return res.json();
+}
+
+export async function fetchFutureInvestmentCandidates(): Promise<FutureInvestmentCandidatesResponse> {
+  const res = await fetch(`${API_BASE}/instruments/candidates`);
+  if (!res.ok) {
+    throw new Error(`Failed to load future investment candidates (${res.status})`);
+  }
+  return res.json();
+}
+
+export async function fetchFutureInvestmentDiscoveryStatus(): Promise<FutureInvestmentDiscoveryStatus> {
+  const res = await fetch(`${API_BASE}/instruments/discover/status`);
+  if (!res.ok) {
+    throw new Error(`Failed to load discovery status (${res.status})`);
+  }
+  return res.json();
+}
+
+export async function startFutureInvestmentDiscovery(): Promise<{ started: boolean }> {
+  const res = await fetch(`${API_BASE}/instruments/discover`, { method: "POST" });
+  if (!res.ok) {
+    const body = await res.json().catch(() => null);
+    throw new Error(body?.detail || `Failed to start the discovery sync (${res.status})`);
   }
   return res.json();
 }

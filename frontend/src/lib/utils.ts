@@ -36,3 +36,16 @@ export function formatCurrency(amount: number, currency: string = displayCurrenc
 export function formatPercent(value: number): string {
   return `${value >= 0 ? "+" : ""}${value.toFixed(2)}%`;
 }
+
+// Trading 212 ticker (ASML_NL_EQ) to its public instrument page.
+export function getTrading212InstrumentUrl(ticker: string): string {
+  const base = "https://www.trading212.com/trading-instruments/invest";
+  if (!ticker) return base;
+  const clean = ticker.trim().toUpperCase();
+  const match = clean.match(/^([A-Z0-9.\-]+)_([A-Z]{2})(?:_EQ)?$/);
+  if (match) {
+    const country = match[2] === "UK" ? "GB" : match[2];
+    return `${base}/${match[1]}.${country}`;
+  }
+  return `${base}/${clean.replace(/_EQ$/, "")}.US`;
+}
