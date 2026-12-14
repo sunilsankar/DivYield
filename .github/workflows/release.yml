@@ -201,23 +201,6 @@ jobs:
             curl -sL https://registry.npmjs.org/@react-native/gradle-plugin/-/gradle-plugin-0.86.3.tgz | tar -xzf - --strip-components=1 -C node_modules/@react-native/gradle-plugin
           fi
 
-      - name: Set up Android SDK
-        run: |
-          SDKMANAGER=$(command -v sdkmanager || echo "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager")
-          yes | "$SDKMANAGER" --licenses > /dev/null || true
-          "$SDKMANAGER" "platform-tools" "ndk;28.2.13676358"
-
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-linux-android,armv7-linux-androideabi,i686-linux-android,x86_64-linux-android
-
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: rust
-
-      - name: Build the DivYield core (Rust)
-        run: tools/build-android-libs.sh
-
       - name: Prebuild Native Android Project
         working-directory: ./mobile
         run: npx expo prebuild --platform android --no-install

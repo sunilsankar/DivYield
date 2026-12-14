@@ -143,9 +143,9 @@ cd rust
 
 ---
 
-## Building & Installing the Android Application
+## Building & Installing Android Mobile Application
 
-DivYield ships an Android application built with **React Native** (the app in `mobile/`) and the **same Rust core as the desktop app**. The Rust core runs inside the app process and serves the API on `127.0.0.1:1430`; the database lives in the app-private directory.
+DivYield includes a complete native Android application built with **React Native**, **Expo SDK 57**, **Material Design 3**, and **on-device SQLite** (`expo-sqlite`).
 
 ### 1. Installing Pre-Built APK on Your Phone
 
@@ -153,27 +153,27 @@ DivYield ships an Android application built with **React Native** (the app in `m
 2. Open the downloaded `.apk` file using your file manager or browser download manager.
 3. If prompted with *"For your security, your phone is not allowed to install unknown apps from this source"*, tap **Settings** and toggle **Allow from this source**.
 4. Tap **Install** and then **Open**.
-5. Open **Settings** in the sidebar, add your Trading 212 API key with read-only permissions, and tap **Sync Now**. The first sync also runs automatically at launch.
+5. Go to **Settings** in the bottom navigation bar to configure your Trading 212 API key with read-only permissions and tap **Sync Now**.
 
 ### 2. Building Android APK from Source
 
-Prerequisites: Node.js 20+, JDK 17, Android SDK (NDK `28.2.13676358`) and the Rust Android targets.
+Prerequisites: Node.js 20+, JDK 17, and Android SDK (platforms `android-34`+ and build-tools).
 
 ```bash
-# 1. Rust Android targets
-rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android
-export ANDROID_HOME="$HOME/Library/Android/sdk"
+cd mobile
 
-# 2. Build the Rust core for every ABI
-tools/build-android-libs.sh
+# 1. Install dependencies
+npm ci
 
-# 3. Build the native project (the config plugin copies the core into jniLibs)
-cd mobile && npm ci && npx expo prebuild --platform android --no-install && cd ..
+# 2. Generate native Android Gradle project
+npx expo prebuild --platform android --no-install
 
-# 4. Build the APK
-cd mobile/android && ./gradlew assembleRelease
+# 3. Compile standalone release APK
+cd android
+chmod +x gradlew
+./gradlew assembleRelease -x lint -x lintVitalRelease -x lintVitalAnalyzeRelease
 
-# 5. The output APK is generated at:
+# 4. The output APK is generated at:
 # mobile/android/app/build/outputs/apk/release/app-release.apk
 ```
 

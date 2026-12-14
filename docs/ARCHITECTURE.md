@@ -46,7 +46,7 @@ flowchart TB
     subgraph SecurityLayer["Security & Credential Management"]
         SecurityAllowlist["Read-Only Allowlist Guard (rust/src/providers/trading212.rs)"]
         SecretStore["Encrypted Secret Store (data/.secrets.enc with 0600 key)"]
-        AppLockEngine["App Password Lock Engine (Desktop Encrypted File)"]
+        AppLockEngine["App Password & PIN Lock Engine (Desktop Encrypted File / Mobile SecureStore)"]
     end
 
     subgraph StorageLayer["Persistence Layer (SQLite in WAL Mode)"]
@@ -146,7 +146,7 @@ flowchart TB
 
 ### 2.3 API Gateway (`rust/src/lib.rs`)
 - Standardized under versioned prefix **`/api/v1`**.
-- Fully decoupled: supports the React frontend, the desktop shell (Tauri) and the Android app (React Native) — one API, one database schema.
+- Fully decoupled: supports the React frontend, desktop wrapper, and future React Native / Expo mobile applications.
 - CORS configured for local clients (`http://localhost:5173`, `http://127.0.0.1:*`).
 
 ---

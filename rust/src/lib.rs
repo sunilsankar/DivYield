@@ -168,14 +168,6 @@ pub fn router(state: AppState) -> Router {
             &format!("{prefix}/enrich"),
             axum::routing::post(routes::mappings::trigger_enrichment),
         )
-        .route(
-            &format!("{prefix}/instruments"),
-            get(routes::instruments::instruments),
-        )
-        .route(
-            &format!("{prefix}/instruments/validate"),
-            axum::routing::post(routes::instruments::validate_instrument),
-        )
         .route(&format!("{prefix}/sync"), axum::routing::post(routes::sync::run_sync))
         .route(&format!("{prefix}/sync/status"), get(routes::sync::status))
         .route(
@@ -282,34 +274,6 @@ fn start_server(
     Ok((bound_port, state))
 }
 
-/// Starts the API server for the React Native Android app.
-///
-/// The RN app loads this library with `System.loadLibrary("divyield")` and
-/// calls `Core.start()`; the API is then served on `http://127.0.0.1:1430`,
-/// which is where the app reads its data from.
-#[cfg(target_os = "android")]
-#[no_mangle]
-pub extern "system" fn Java_com_divyield_app_Core_start(
-    _env: *mut std::ffi::c_void,
-    _class: *mut std::ffi::c_void,
-) -> i32 {
-    std::thread::spawn(|| {
-        let Ok(rt) = tokio::runtime::Builder::new_multi_thread()
-            .enable_all()
-            .build()
-        else {
-            log_error!("failed to start the DivYield API: no tokio runtime");
-            return;
-        };
-        match start_server(&rt, ANDROID_PORT) {
-            Ok((_, state)) => maybe_launch_sync(&rt, state),
-            Err(err) => log_error!("failed to start the DivYield API: {err}"),
-        }
-        rt.block_on(async { std::future::pending::<()>().await });
-    });
-    0
-}
-
 /// Serves the API without a window (headless mode for CI and the parity harness).
 pub fn serve_only(port: u16) -> Result<(), Box<dyn std::error::Error>> {
     let rt = tokio::runtime::Builder::new_multi_thread()
@@ -324,7 +288,6 @@ pub fn serve_only(port: u16) -> Result<(), Box<dyn std::error::Error>> {
 /// On the desktop the window is created here, pointing at the port the server
 /// actually bound to. On Android the window comes from the config
 /// (`tauri.android.conf.json`) and `desktop_window` is false.
-#[cfg(feature = "desktop")]
 pub fn run_app(
     port: u16,
     desktop_window: bool,
@@ -363,7 +326,6 @@ pub fn run_app(
 
 /// Mobile entry point: on Android the Rust library is loaded by the Kotlin
 /// activity, so `main()` never runs there.
-#[cfg(feature = "desktop")]
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     if let Err(err) = run_app(ANDROID_PORT, false) {
@@ -394,7 +356,6 @@ fn maybe_launch_sync(rt: &tokio::runtime::Runtime, state: AppState) {
 }
 
 #[cfg(not(target_os = "android"))]
-#[allow(dead_code)] // only the desktop shell calls it
 fn maybe_launch_sync(_rt: &tokio::runtime::Runtime, _state: AppState) {}
 
 /// Serves the embedded React build; unknown paths fall back to index.html (SPA).

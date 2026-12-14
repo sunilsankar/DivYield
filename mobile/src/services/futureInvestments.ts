@@ -1,6 +1,8 @@
 import { MissingDaySuggestion } from '../types';
-import { getSetting, setSetting, getHoldings } from './database';
-import { apiGet, apiPost } from './api';
+import { getSetting, setSetting, getDb } from './database';
+import { getCredentials } from './secureStore';
+import { Trading212Client } from './trading212';
+import { mapT212ToYahoo, fetchWithRetry, projectFutureDividends } from './yfinance';
 
 export interface CandidateInstrument {
   ticker: string;
@@ -442,40 +444,94 @@ export function getDaysInMonth(year: number, month: number): number {
 }
 
 /**
- * Validates a single candidate instrument through the Rust core, which owns
- * the Yahoo Finance calls (chart history: price, dividends, payout days).
+ * Validates a single candidate instrument using the yfinance chart API
+ * Extracts dividend schedule, yield, price, and typical payout days
+ * ponytail: 1 request per candidate via chart API; skips sector search to save 50% network calls.
  */
-export async function validateCandidate(
+export async function validateCandidateWithYahoo(
   candidate: CandidateInstrument
 ): Promise<ValidatedFutureInvestment | null> {
+  const yahooTicker = mapT212ToYahoo(candidate.ticker);
+  if (!yahooTicker) return null;
+
   try {
-    const res = await apiPost<{ valid: boolean; candidate: ValidatedFutureInvestment | null }>(
-      '/instruments/validate',
-      {
-        ticker: candidate.ticker,
-        name: candidate.name,
-        type: candidate.type || 'STOCK',
-        currency: candidate.currency || '',
-      }
+    const url = `https://query2.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(yahooTicker)}?interval=1mo&range=max&events=div`;
+    const chartData = await fetchWithRetry(url, 1, 300);
+    const result = chartData?.chart?.result?.[0];
+    if (!result) return null;
+
+    const meta = result.meta;
+    const regularMarketPrice = meta?.regularMarketPrice || undefined;
+    const rawDividends = result.events?.dividends;
+    if (!rawDividends || typeof rawDividends !== 'object') return null;
+
+    const divList = Object.values(rawDividends)
+      .map((d: any) => ({
+        amount: Number(d.amount) || 0,
+        date: new Date(Number(d.date) * 1000),
+      }))
+      .filter((d) => d.amount > 0 && !Number.isNaN(d.date.getTime()))
+      .sort((a, b) => a.date.getTime() - b.date.getTime());
+
+    if (divList.length === 0) return null;
+
+    // ponytail: reject stale dividends older than 15 months (460 days) to prevent zombie dividend payers like UFI
+    const latestDiv = divList[divList.length - 1];
+    const daysSinceLatest = (Date.now() - latestDiv.date.getTime()) / (1000 * 60 * 60 * 24);
+    if (daysSinceLatest > 460) return null;
+
+    const proj = projectFutureDividends(
+      candidate.ticker,
+      candidate.name,
+      divList,
+      1,
+      regularMarketPrice
     );
-    if (!res.valid || !res.candidate) {
+
+    if (!proj.annualDividend || proj.annualDividend <= 0 || !proj.dividendYield || proj.dividendYield <= 0) {
       return null;
     }
-    const c = res.candidate;
+
+    // Determine typical payout days and months from historical intervals
+    const recentDivs = divList.slice(-8);
+    const daysSet = new Set<number>();
+    const monthsSet = new Set<number>();
+    for (const d of recentDivs) {
+      const day = d.date.getUTCDate();
+      const month = d.date.getUTCMonth() + 1;
+      if (day >= 1 && day <= 31) daysSet.add(day);
+      if (month >= 1 && month <= 12) monthsSet.add(month);
+    }
+
+    const typicalDays = Array.from(daysSet).sort((a, b) => a - b);
+    const payoutMonths = Array.from(monthsSet).sort((a, b) => a - b);
+    const freqStr = (proj.frequency || 'Quarterly').toLowerCase();
+    const frequency: 'monthly' | 'quarterly' | 'semi-annual' | 'annual' =
+      freqStr === 'monthly'
+        ? 'monthly'
+        : freqStr === 'semi-annual'
+        ? 'semi-annual'
+        : freqStr === 'annual'
+        ? 'annual'
+        : 'quarterly';
+
+    const divisor = frequency === 'monthly' ? 12 : frequency === 'semi-annual' ? 2 : frequency === 'annual' ? 1 : 4;
+    const perShare = proj.annualDividend / divisor;
+
     return {
-      ticker: c.ticker,
-      name: c.name || candidate.name || candidate.ticker,
-      instrument_type: (c.instrument_type || 'STOCK').toUpperCase() === 'ETF' ? 'ETF' : 'STOCK',
-      typical_days: c.typical_days?.length ? c.typical_days : [15],
-      frequency: c.frequency as ValidatedFutureInvestment['frequency'],
-      payout_months: c.payout_months?.length ? c.payout_months : undefined,
-      dividend_yield: c.dividend_yield,
-      annual_dividend: c.annual_dividend,
-      current_price: c.current_price,
-      currency: c.currency || candidate.currency || 'USD',
-      payout_amount_per_share: c.payout_amount_per_share,
-      last_validated: c.last_validated,
-      last_dividend_date: c.last_dividend_date,
+      ticker: candidate.ticker,
+      name: candidate.name || candidate.ticker,
+      instrument_type: (candidate.type || 'STOCK').toUpperCase() === 'ETF' ? 'ETF' : 'STOCK',
+      typical_days: typicalDays.length > 0 ? typicalDays : [15],
+      frequency,
+      payout_months: payoutMonths.length > 0 ? payoutMonths : undefined,
+      dividend_yield: proj.dividendYield,
+      annual_dividend: proj.annualDividend,
+      current_price: regularMarketPrice || 0,
+      currency: meta?.currency || candidate.currency || 'USD',
+      payout_amount_per_share: Number(perShare.toFixed(2)),
+      last_validated: new Date().toISOString(),
+      last_dividend_date: latestDiv.date.toISOString().slice(0, 10),
     };
   } catch {
     return null;
@@ -499,32 +555,43 @@ export async function runFutureInvestmentSync(
   if (onProgress) onProgress('Loading Trading 212 instrument catalog...');
 
   try {
-    // The catalog comes from the core (it owns the Trading 212 access).
     let catalog: CandidateInstrument[] = [];
+    const catalogStr = await getSetting('t212_instruments_catalog', '[]');
     try {
-      const res = await apiGet<{
-        instruments: { ticker: string; name: string; type: string; currency: string }[];
-      }>('/instruments');
-      catalog = res.instruments.map((i) => ({
-        ticker: i.ticker,
-        name: i.name,
-        type: i.type || 'STOCK',
-        currency: i.currency,
-      }));
-      await setSetting('t212_instruments_catalog', JSON.stringify(catalog));
-      await setSetting('t212_instruments_cache', JSON.stringify(res.instruments.map((i) => i.ticker)));
-    } catch (err: any) {
-      console.warn('Could not fetch instruments directly:', err?.message);
-      // Fallback: the catalog of the last successful run.
-      try {
-        catalog = JSON.parse(await getSetting('t212_instruments_catalog', '[]'));
-      } catch {
-        catalog = [];
+      catalog = JSON.parse(catalogStr);
+    } catch {
+      catalog = [];
+    }
+
+    // Fallback: If catalog is missing, attempt to fetch from Trading 212 API if credentials exist
+    if (!Array.isArray(catalog) || catalog.length === 0) {
+      const creds = await getCredentials();
+      if (creds && creds.apiKey) {
+        if (onProgress) onProgress('Fetching fresh Trading 212 instruments...');
+        try {
+          const client = new Trading212Client(creds);
+          const rawInstruments = await client.getInstruments();
+          catalog = rawInstruments
+            .filter((i) => !i.type || i.type === 'STOCK' || i.type === 'ETF')
+            .map((i) => ({
+              ticker: i.ticker,
+              name: i.name,
+              type: i.type || 'STOCK',
+              currency: i.currencyCode,
+            }));
+          await setSetting('t212_instruments_catalog', JSON.stringify(catalog));
+          await setSetting('t212_instruments_cache', JSON.stringify(rawInstruments.map((i) => i.ticker)));
+        } catch (e: any) {
+          console.warn('Could not fetch instruments directly:', e.message);
+        }
       }
     }
 
     // Load existing portfolio holdings to exclude owned tickers
-    const holdings = await getHoldings();
+    const db = await getDb();
+    const holdings = await db.getAllAsync<{ ticker: string }>(
+      'SELECT DISTINCT ticker FROM holdings WHERE quantity > 0'
+    );
     const ownedSet = new Set(holdings.map((h) => h.ticker.toUpperCase()));
 
     // Load existing validated candidates
@@ -575,7 +642,7 @@ export async function runFutureInvestmentSync(
 
     for (let i = 0; i < batch.length; i += concurrency) {
       const slice = batch.slice(i, i + concurrency);
-      const results = await Promise.all(slice.map((item) => validateCandidate(item)));
+      const results = await Promise.all(slice.map((item) => validateCandidateWithYahoo(item)));
       for (const res of results) {
         if (res && res.dividend_yield > 0) {
           newlyValidated.push(res);

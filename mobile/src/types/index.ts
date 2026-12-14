@@ -73,7 +73,6 @@ export interface PortfolioSummary {
   total_cash: number;
   holdings_count: number;
   account_currency: string;
-  last_synced?: string;
 }
 
 export interface SyncProgress {

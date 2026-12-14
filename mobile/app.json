@@ -38,8 +38,7 @@
       "expo-notifications",
       "expo-local-authentication",
       "expo-font",
-      "expo-background-task",
-      "./plugins/withRustCore"
+      "expo-background-task"
     ]
   }
 }

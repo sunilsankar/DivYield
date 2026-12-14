@@ -38,10 +38,6 @@ Raw credentials are never returned.
 - `GET /api/v1/dividends`
 - `GET /api/v1/dividends/expected`
 
-## Instruments
-- `GET /api/v1/instruments` — the Trading 212 catalog (stocks and ETFs); needs credentials
-- `POST /api/v1/instruments/validate` — validates one candidate with Yahoo Finance and returns its payout schedule
-
 ## Calendar
 - `GET /api/v1/calendar`
 
