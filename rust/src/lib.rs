@@ -316,6 +316,7 @@ pub fn run_app(
     maybe_launch_sync(&rt, state);
 
     tauri::Builder::default()
+        .plugin(tauri_plugin_opener::init())
         .setup(move |app| {
             if desktop_window {
                 let url = tauri::Url::parse(&format!("http://127.0.0.1:{bound_port}"))?;
