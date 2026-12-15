@@ -1102,6 +1102,8 @@ export const DividendCalendarView: React.FC<DividendCalendarViewProps> = ({
                     href={yahooFinanceUrl || "#"}
                     onClick={(event) => {
                       if (!yahooFinanceUrl) return;
+                      // Keep the normal anchor behavior in web builds.
+                      if (!("__TAURI_INTERNALS__" in window)) return;
                       event.preventDefault();
                       openUrl(yahooFinanceUrl).catch(() => {
                         window.open(yahooFinanceUrl, "_blank", "noopener,noreferrer");
