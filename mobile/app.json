@@ -3,7 +3,7 @@
     "name": "DivYield",
     "slug": "divyield",
     "scheme": "divyield",
-    "version": "0.9.0-alpha6",
+    "version": "0.9.0-alpha7",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",

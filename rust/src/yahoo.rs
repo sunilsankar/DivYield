@@ -11,7 +11,7 @@ use serde_json::Value;
 use tokio::sync::Mutex;
 use tokio::time::Instant;
 
-const USER_AGENT: &str = "DivYield/0.9.0-alpha6";
+const USER_AGENT: &str = "DivYield/0.9.0-alpha7";
 const CHART_URL: &str = "https://query1.finance.yahoo.com/v8/finance/chart";
 const SEARCH_URL: &str = "https://query1.finance.yahoo.com/v1/finance/search";
 /// Minimum gap between two requests (~6 calls/sec).
