@@ -18,6 +18,8 @@ import {
   FutureInvestmentCandidatesResponse,
   FutureInvestmentDiscoveryStatus,
   Preferences,
+  ReportData,
+  ReportPeriodsResponse,
 } from "../types";
 
 const API_BASE = "/api/v1";
@@ -127,6 +129,23 @@ export async function fetchClosedPositions(): Promise<ClosedPosition[]> {
   }
   const data = await res.json();
   return data.positions || [];
+}
+
+export async function fetchReportPeriods(): Promise<ReportPeriodsResponse> {
+  const res = await fetch(`${API_BASE}/reports/periods`);
+  if (!res.ok) {
+    throw new Error(`Failed to load report periods (${res.status})`);
+  }
+  return res.json();
+}
+
+export async function fetchReport(year: number, month?: number): Promise<ReportData> {
+  const path = month === undefined ? `${year}` : `${year}/${month}`;
+  const res = await fetch(`${API_BASE}/reports/${path}`);
+  if (!res.ok) {
+    throw new Error(`Failed to load report (${res.status})`);
+  }
+  return res.json();
 }
 
 export async function fetchTransactions(

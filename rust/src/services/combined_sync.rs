@@ -249,6 +249,14 @@ async fn run_pipeline(pool: &DbPool, state: &Arc<SyncState>, source: &str) -> Va
             if overall_success { "COMPLETED" } else { "FAILED" },
             t212_res.error.as_deref(),
         );
+        if overall_success {
+            // shortcut: snapshots are only captured on syncs; holdings added via
+            // data-tools get their first snapshot on the next sync. Upgrade: capture
+            // in the manual-holding/manual-transaction handlers too.
+            if let Err(err) = crate::services::reporting::capture_snapshot(&conn) {
+                crate::log_error!("portfolio snapshot failed: {err}");
+            }
+        }
     }
 
     let summary_msg = format!(

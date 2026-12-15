@@ -4,6 +4,7 @@ use axum::Json;
 use serde_json::{json, Value};
 
 /// Errors rendered with the same JSON shape the FastAPI backend returns.
+#[derive(Debug)]
 pub enum ApiError {
     Internal(String),
     Validation(Vec<Value>),

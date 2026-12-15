@@ -946,20 +946,7 @@ pub async fn get_analytics_diversification(
         }
 
         // ponytail: heuristic ticker suffix mapping; upgrade to country/exchange column from provider sync when added
-        let region = if t.ends_with("_US_EQ")
-            || t.contains(".US")
-            || (!t.contains('_') && !t.contains('.') && t.chars().count() <= 5 && !t.ends_with('L') && !t.ends_with('D') && !t.ends_with('A'))
-        {
-            "United States"
-        } else if t.ends_with("_NL_EQ") || t.contains(".AS") || t.ends_with('A') {
-            "Netherlands & Euronext"
-        } else if t.ends_with("_GB_EQ") || t.contains(".L") || t.ends_with('L') {
-            "United Kingdom"
-        } else if t.ends_with("_DE_EQ") || t.contains(".DE") || t.ends_with('D') || t.contains(".XETRA") {
-            "Germany & DAX"
-        } else {
-            "International / Other"
-        };
+        let region = crate::services::reporting::region_for_ticker(&t);
         if let Some(entry) = geo_map.iter_mut().find(|entry| entry.0 == region) {
             entry.1 += mv;
             entry.2 += 1;

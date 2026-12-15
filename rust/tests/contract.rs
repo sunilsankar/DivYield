@@ -186,3 +186,53 @@ async fn discovery_endpoints_report_their_state() {
     assert_eq!(candidates["candidates"].as_array().unwrap().len(), 0);
     assert_eq!(candidates["count"], 0);
 }
+
+#[tokio::test]
+async fn report_endpoints_keep_their_fields() {
+    let dir = tempfile::tempdir().unwrap();
+    let db_path = dir.path().join("contract.db");
+    contract_db(&db_path);
+
+    let app = divyield::build_router(&db_path).unwrap();
+    let periods = get_json(app, "/api/v1/reports/periods").await;
+    let months = periods["months"].as_array().unwrap();
+    assert_eq!(months[0], "2025-01", "earliest month comes from the data");
+    assert!(periods["years"].as_array().unwrap().contains(&serde_json::json!("2025")));
+
+    // 2025 annual: both buys replayed, dividend received in June.
+    let app = divyield::build_router(&db_path).unwrap();
+    let yearly = get_json(app, "/api/v1/reports/2025").await;
+    assert_eq!(yearly["period"], "2025");
+    assert_eq!(yearly["coverage"], "approximate");
+    assert_eq!(yearly["summary"]["buys"], 10500.0);
+    assert_eq!(yearly["summary"]["dividends_received"], 160.0);
+    assert_eq!(yearly["summary"]["value_at_period_end"], 10500.0);
+    assert_eq!(yearly["holdings_at_end"].as_array().unwrap().len(), 2);
+    assert_eq!(yearly["diversification"]["by_sector"].as_array().unwrap().len(), 2);
+    assert_eq!(yearly["diversification"]["holding_count"], 2);
+    assert_eq!(yearly["diversification"]["top_5_weight"], 100.0);
+    assert_eq!(yearly["monthly_dividends"].as_array().unwrap().len(), 12);
+    assert_eq!(yearly["transactions"].as_array().unwrap().len(), 2);
+
+    // June 2025: only the NN dividend falls inside the month.
+    let app = divyield::build_router(&db_path).unwrap();
+    let june = get_json(app, "/api/v1/reports/2025/06").await;
+    assert_eq!(june["period"], "2025-06");
+    assert_eq!(june["summary"]["dividends_received"], 160.0);
+    assert_eq!(june["monthly_dividends"][0]["received"], 160.0);
+
+    // The transaction quantity excludes the period (June has no BUYs).
+    assert_eq!(june["summary"]["buys"], 0.0);
+    assert_eq!(june["holdings_at_end"][0]["quantity"], 10.0);
+
+    // Periods that have not started yet do not exist.
+    let future_year = chrono::Datelike::year(&chrono::Utc::now()) + 1;
+    let app = divyield::build_router(&db_path).unwrap();
+    let (status, _) = request(app, Method::GET, &format!("/api/v1/reports/{future_year}")).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    // Out-of-range month is rejected.
+    let app = divyield::build_router(&db_path).unwrap();
+    let (status, _) = request(app, Method::GET, "/api/v1/reports/2025/13").await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}

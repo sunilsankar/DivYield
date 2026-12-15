@@ -119,6 +119,20 @@ CREATE TABLE IF NOT EXISTS sync_jobs (
     updated_at TEXT DEFAULT CURRENT_TIMESTAMP
 );
 CREATE INDEX IF NOT EXISTS idx_sync_jobs_status ON sync_jobs(status);
+
+CREATE TABLE IF NOT EXISTS portfolio_snapshots (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    snap_date TEXT NOT NULL,
+    ticker TEXT NOT NULL,
+    name TEXT,
+    quantity REAL NOT NULL DEFAULT 0,
+    price REAL DEFAULT 0,
+    market_value REAL DEFAULT 0,
+    sector TEXT,
+    currency TEXT,
+    UNIQUE(snap_date, ticker)
+);
+CREATE INDEX IF NOT EXISTS idx_snapshots_date ON portfolio_snapshots(snap_date);
 "#;
 
 pub const DEFAULT_SETTINGS: [(&str, &str); 3] = [

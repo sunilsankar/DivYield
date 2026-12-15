@@ -209,6 +209,18 @@ pub fn router(state: AppState) -> Router {
             get(routes::analytics::get_income_planner),
         )
         .route(
+            &format!("{prefix}/reports/periods"),
+            get(routes::reporting::periods),
+        )
+        .route(
+            &format!("{prefix}/reports/{{year}}"),
+            get(routes::reporting::report_year),
+        )
+        .route(
+            &format!("{prefix}/reports/{{year}}/{{month}}"),
+            get(routes::reporting::report_month),
+        )
+        .route(
             &format!("{prefix}/instruments/candidates"),
             get(routes::instruments::candidates),
         )

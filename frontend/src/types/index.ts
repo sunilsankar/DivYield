@@ -478,3 +478,82 @@ export interface FutureInvestmentDiscoveryStatus {
 }
 
 
+
+export interface ReportHolding {
+  ticker: string;
+  name: string;
+  quantity: number;
+  price: number;
+  market_value: number;
+  sector: string;
+  currency: string;
+}
+
+export interface ReportDividend {
+  ticker: string;
+  payment_date: string;
+  amount: number;
+  currency: string;
+}
+
+export interface ReportTransaction {
+  date: string;
+  type: string;
+  ticker: string | null;
+  quantity: number;
+  price: number;
+  amount: number;
+  fees: number;
+  currency: string;
+  notes: string | null;
+}
+
+export interface ReportGroupBreakdown {
+  name: string;
+  value: number;
+  weight: number;
+  holdings: string[];
+}
+
+export interface ReportMonthlyDividend {
+  month: string;
+  received: number;
+}
+
+export interface ReportSummary {
+  value_at_period_end: number;
+  deposits: number;
+  withdrawals: number;
+  buys: number;
+  sells: number;
+  fees: number;
+  dividends_received: number;
+  interest_received: number;
+}
+
+export interface ReportDiversification {
+  by_sector: ReportGroupBreakdown[];
+  by_country: ReportGroupBreakdown[];
+  top_5_weight: number;
+  hhi: number;
+  holding_count: number;
+}
+
+export interface ReportData {
+  period: string;
+  period_label: string;
+  as_of: string;
+  coverage: string;
+  missing_history: string[];
+  summary: ReportSummary;
+  dividends: ReportDividend[];
+  transactions: ReportTransaction[];
+  holdings_at_end: ReportHolding[];
+  diversification: ReportDiversification;
+  monthly_dividends: ReportMonthlyDividend[];
+}
+
+export interface ReportPeriodsResponse {
+  years: string[];
+  months: string[];
+}

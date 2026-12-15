@@ -13,6 +13,7 @@ import { DividendsView } from "./components/dividends/DividendsView";
 import { DividendCalendarView } from "./components/dividends/DividendCalendarView";
 import { AnalyticsView } from "./components/analytics/AnalyticsView";
 import { DiversificationView } from "./components/diversification/DiversificationView";
+import { ReportsView } from "./components/reports/ReportsView";
 import { IncomePlannerView } from "./components/planner/IncomePlannerView";
 import { TaxEstimatorView } from "./components/tax/TaxEstimatorView";
 import { DataToolsView } from "./components/data/DataToolsView";
@@ -823,6 +824,10 @@ export function App() {
               onNavigateToHoldings={() => setCurrentTab("holdings")}
               onNavigateToSync={() => setCurrentTab("connections")}
             />
+          )}
+
+          {currentTab === "reports" && (
+            <ReportsView />
           )}
 
           {currentTab === "tax" && (

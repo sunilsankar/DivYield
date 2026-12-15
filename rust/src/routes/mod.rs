@@ -10,6 +10,7 @@ pub mod mappings;
 pub mod params;
 pub mod portfolio;
 pub mod preferences;
+pub mod reporting;
 pub mod security;
 pub mod sync;
 pub mod system;
