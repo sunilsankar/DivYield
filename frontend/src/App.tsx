@@ -317,7 +317,12 @@ export function App() {
 
       if (sumRes.status === "fulfilled") setSummary(sumRes.value);
       if (holdRes.status === "fulfilled") setLiveHoldings(holdRes.value.holdings);
-      if (closedRes.status === "fulfilled") setClosedPositions(closedRes.value);
+      if (closedRes.status === "fulfilled") {
+        setClosedPositions(closedRes.value);
+      } else {
+        // Surface closed positions fetch failure so user knows data is missing
+        setNotification("Failed to load closed positions — check API connection");
+      }
       if (divRes.status === "fulfilled") setLiveDividends(divRes.value.dividends);
       if (expRes.status === "fulfilled") setLiveExpected(expRes.value.dividends);
       if (syncRes.status === "fulfilled" && syncRes.value.last_synced) {
@@ -396,7 +401,7 @@ export function App() {
       if (res.update_available) {
         setNotification(`Update available: ${res.latest_version}. Check the banner above to download.`);
       } else {
-        const latest = res.latest_version || (health?.version ? `v${health.version}` : "v0.9.0-alpha5");
+        const latest = res.latest_version || (health?.version ? `v${health.version}` : "v0.9.0-alpha6");
         setNotification(`DivYield is up to date (latest tag: ${latest}).`);
       }
     } catch (err: unknown) {
@@ -1015,7 +1020,7 @@ export function App() {
                   <span className="font-bold text-slate-900 text-xs">Application & System Integration</span>
                   <div className="flex items-center gap-2">
                     <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700">
-                      {health?.version ? `v${health.version}` : "v0.9.0-alpha5"}
+                      {health?.version ? `v${health.version}` : "v0.9.0-alpha6"}
                     </span>
                     <button
                       onClick={handleCheckUpdate}

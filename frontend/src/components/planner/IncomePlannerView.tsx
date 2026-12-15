@@ -10,6 +10,7 @@ import {
   TrendingUp,
   Layers,
   ExternalLink,
+  Info,
 } from "lucide-react";
 import {
   fetchIncomePlanner,
@@ -33,6 +34,7 @@ export const IncomePlannerView: React.FC<IncomePlannerViewProps> = () => {
   const [discovering, setDiscovering] = useState<boolean>(false);
   const [discoveryMsg, setDiscoveryMsg] = useState<string | null>(null);
   const [discoveryError, setDiscoveryError] = useState<string | null>(null);
+  const [showStabilityInfo, setShowStabilityInfo] = useState<boolean>(false);
 
   const loadData = async () => {
     try {
@@ -222,10 +224,21 @@ export const IncomePlannerView: React.FC<IncomePlannerViewProps> = () => {
           </div>
         </div>
 
-        <div className="bg-white p-4 rounded-xl border border-slate-200/80 shadow-2xs">
+        <div className="bg-white p-4 rounded-xl border border-slate-200/80 shadow-2xs relative">
           <div className="flex items-center justify-between text-slate-500 mb-1">
             <span className="text-xs font-medium">Distribution Stability</span>
-            <TrendingUp className="w-4 h-4 text-blue-500" />
+            <div className="flex items-center gap-1">
+              <TrendingUp className="w-4 h-4 text-blue-500" />
+              <button
+                type="button"
+                onClick={(e) => { e.stopPropagation(); setShowStabilityInfo(!showStabilityInfo); }}
+                onBlur={() => setShowStabilityInfo(false)}
+                aria-label="Distribution Stability explanation"
+                className="p-1 text-slate-400 hover:text-slate-600 focus:outline-none focus:ring-2 focus:ring-blue-500 rounded"
+              >
+                <Info className="w-4 h-4" />
+              </button>
+            </div>
           </div>
           <div className="text-xl font-bold text-slate-900">
             {data.gap_months_count <= 2
@@ -239,6 +252,23 @@ export const IncomePlannerView: React.FC<IncomePlannerViewProps> = () => {
               ? "Consistent monthly flow"
               : "Concentrated payout quarters"}
           </div>
+
+          {showStabilityInfo && (
+            <div
+              className="absolute bottom-full left-0 mb-2 w-72 p-3 bg-slate-900 text-slate-100 text-xs rounded-lg shadow-lg border border-slate-700 z-10 animate-in fade-in-0 zoom-in-95"
+              role="tooltip"
+            >
+              <div className="font-medium mb-1">Distribution Stability</div>
+              <div className="space-y-1 text-slate-300 leading-relaxed">
+                <p>Measures how evenly expected dividends are spread across the next 12 months.</p>
+                <p className="mt-1"><strong>High</strong> (0–2 gap months): Consistent monthly flow.</p>
+                <p><strong>Moderate</strong> (3–5 gap months): Some months below average.</p>
+                <p><strong>Lumpy</strong> (6+ gap months): Payouts concentrated in few quarters.</p>
+                <p className="mt-1">Based on <em>gap months</em> — months where projected income falls below the monthly average.</p>
+              </div>
+              <div className="absolute bottom-0 left-1/2 -translate-x-1/2 translate-y-full w-0 h-0 border-4 border-transparent border-t-slate-900" />
+            </div>
+          )}
         </div>
       </div>
 

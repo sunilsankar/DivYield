@@ -71,10 +71,10 @@ that has no dividend. The daily auto sync also runs the discovery.
 Two versions are in play:
 
 - **Release identity** (`rust/src/config.rs` `APP_VERSION`, the git tag, the
-  mobile `versionName`): `0.9.0-alpha5`. The update check compares this with the
+  mobile `versionName`): `0.9.0-alpha6`. The update check compares this with the
   published release tag.
 - **Bundle version** (`rust/Cargo.toml` and `rust/tauri.conf.json`):
-  `0.9.0-5`. The MSI target rejects a non-numeric pre-release identifier, so
+  `0.9.0-6`. The MSI target rejects a non-numeric pre-release identifier, so
   the installer version carries a numeric build suffix.
 
 Keep both files in `rust/` on the same version; the Tauri CLI rewrites

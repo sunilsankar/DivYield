@@ -597,6 +597,14 @@ Filters:
 - Expected
 - Ticker
 
+Expanded dividend details show:
+- Ticker, company name, status badge
+- Dividend amount
+- Payment / Ex-dividend / Record dates
+- Portfolio position context (when matched to a holding)
+- Source label (e.g., YFINANCE, Trading 212)
+- **Yahoo Finance link** when source is YFINANCE — opens the ticker on Yahoo Finance in a new tab
+
 ## 20. Dividend Reconciliation
 
 When a Trading 212 dividend corresponds to an EODHD expected event:

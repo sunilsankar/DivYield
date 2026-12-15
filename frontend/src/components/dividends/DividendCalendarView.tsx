@@ -12,6 +12,7 @@ import {
   Coins,
   PieChart,
   Info,
+  ExternalLink,
 } from "lucide-react";
 import { ApiDividendItem, ApiHolding, Holding } from "../../types";
 import { formatCurrency, getDisplayCurrency } from "../../lib/utils";
@@ -47,6 +48,10 @@ export const DividendCalendarView: React.FC<DividendCalendarViewProps> = ({
     displayStatus: "RECEIVED" | "EXPECTED";
     companyName: string;
   }) | null>(null);
+
+  const yahooTicker = expandedStockEvent?.ticker
+    .replace(/_US_EQ|_NL_EQ|_UK_EQ|_DE_EQ|\.US|\.AS|\.L/i, "")
+    .toUpperCase();
 
   useBodyScrollLock(Boolean(selectedDayEvents || expandedStockEvent));
 
@@ -1087,13 +1092,27 @@ export const DividendCalendarView: React.FC<DividendCalendarViewProps> = ({
               <span className="text-[11px] text-slate-400">
                 Source: <span className="font-medium text-slate-600">{expandedStockEvent.source || "Trading 212"}</span>
               </span>
-              <button
-                type="button"
-                onClick={() => setExpandedStockEvent(null)}
-                className="px-4 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-medium transition-colors"
-              >
-                Close
-              </button>
+              <div className="flex items-center gap-2">
+                {(expandedStockEvent.source || "").toUpperCase() === "YFINANCE" && (
+                  <a
+                    href={`https://finance.yahoo.com/quote/${encodeURIComponent(yahooTicker || expandedStockEvent.ticker)}/`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title={`Open ${yahooTicker || expandedStockEvent.ticker} on Yahoo Finance`}
+                    className="px-3 py-1.5 rounded-xl bg-purple-50 hover:bg-purple-100 text-purple-700 font-medium text-xs transition-colors flex items-center gap-1"
+                  >
+                    <ExternalLink className="w-3 h-3" />
+                    Yahoo Finance
+                  </a>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setExpandedStockEvent(null)}
+                  className="px-4 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-medium transition-colors"
+                >
+                  Close
+                </button>
+              </div>
             </div>
           </div>
         </div>
