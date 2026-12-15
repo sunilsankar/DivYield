@@ -47,6 +47,13 @@
   --primary-ring: 167 243 208;  /* #a7f3d0 */
   --primary-text: #047857;
   --primary-gradient: linear-gradient(135deg, #10b981 0%, #059669 100%);
+  --color-indigo-50: #ecfdf5;
+  --color-indigo-100: #d1fae5;
+  --color-indigo-200: #a7f3d0;
+  --color-indigo-500: #10b981;
+  --color-indigo-600: #059669;
+  --color-indigo-700: #047857;
+  --color-indigo-800: #065f46;
 }
 
 [data-color="amber"] {
@@ -56,6 +63,13 @@
   --primary-ring: 253 230 138;  /* #fde68a */
   --primary-text: #b45309;
   --primary-gradient: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);
+  --color-indigo-50: #fffbeb;
+  --color-indigo-100: #fef3c7;
+  --color-indigo-200: #fde68a;
+  --color-indigo-500: #f59e0b;
+  --color-indigo-600: #d97706;
+  --color-indigo-700: #b45309;
+  --color-indigo-800: #92400e;
 }
 
 [data-color="rose"] {
@@ -65,6 +79,13 @@
   --primary-ring: 254 205 211;  /* #fecdd3 */
   --primary-text: #be123c;
   --primary-gradient: linear-gradient(135deg, #f43f5e 0%, #e11d48 100%);
+  --color-indigo-50: #fff1f2;
+  --color-indigo-100: #ffe4e6;
+  --color-indigo-200: #fecdd3;
+  --color-indigo-500: #f43f5e;
+  --color-indigo-600: #e11d48;
+  --color-indigo-700: #be123c;
+  --color-indigo-800: #9f1239;
 }
 
 [data-color="ocean"] {
@@ -74,7 +95,53 @@
   --primary-ring: 186 230 253;  /* #bae6fd */
   --primary-text: #0369a1;
   --primary-gradient: linear-gradient(135deg, #0ea5e9 0%, #0284c7 100%);
+  --color-indigo-50: #f0f9ff;
+  --color-indigo-100: #e0f2fe;
+  --color-indigo-200: #bae6fd;
+  --color-indigo-500: #0ea5e9;
+  --color-indigo-600: #0284c7;
+  --color-indigo-700: #0369a1;
+  --color-indigo-800: #075985;
 }
+
+/* Keep Tailwind utilities in sync with the selected palette. */
+[data-color="emerald"] .bg-primary { background-color: #10b981 !important; }
+[data-color="emerald"] .text-primary { color: #10b981 !important; }
+[data-color="amber"] .bg-primary { background-color: #f59e0b !important; }
+[data-color="amber"] .text-primary { color: #f59e0b !important; }
+[data-color="rose"] .bg-primary { background-color: #f43f5e !important; }
+[data-color="rose"] .text-primary { color: #f43f5e !important; }
+[data-color="ocean"] .bg-primary { background-color: #0ea5e9 !important; }
+[data-color="ocean"] .text-primary { color: #0ea5e9 !important; }
+
+/* Dark appearance applies to the existing utility-based UI without a second component theme. */
+[data-mode="dark"] {
+  color-scheme: dark;
+  --bg-page: #0f172a;
+  --text-main: #e2e8f0;
+}
+
+[data-mode="dark"] body {
+  background-color: var(--bg-page);
+  color: var(--text-main);
+}
+
+[data-mode="dark"] .bg-white { background-color: #1e293b !important; }
+[data-mode="dark"] .bg-slate-50,
+[data-mode="dark"] .bg-slate-50\/50 { background-color: #172033 !important; }
+[data-mode="dark"] .bg-slate-100 { background-color: #263449 !important; }
+[data-mode="dark"] .text-slate-900 { color: #f8fafc !important; }
+[data-mode="dark"] .text-slate-800 { color: #e2e8f0 !important; }
+[data-mode="dark"] .text-slate-700 { color: #cbd5e1 !important; }
+[data-mode="dark"] .text-slate-600 { color: #94a3b8 !important; }
+[data-mode="dark"] .text-slate-500,
+[data-mode="dark"] .text-slate-400 { color: #94a3b8 !important; }
+[data-mode="dark"] .border-slate-100,
+[data-mode="dark"] .border-slate-200,
+[data-mode="dark"] .border-slate-200\/60,
+[data-mode="dark"] .border-slate-200\/80 { border-color: #334155 !important; }
+[data-mode="dark"] .hover\:bg-slate-50:hover { background-color: #263449 !important; }
+[data-mode="dark"] .hover\:bg-slate-100:hover { background-color: #334155 !important; }
 
 /* Modern Theme Base */
 body {

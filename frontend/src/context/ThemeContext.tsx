@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useEffect, useState } from "react";
 
 export type StyleTheme = "modern" | "sketch";
+export type ColorMode = "light" | "dark";
 export type ColorGrading = "indigo" | "emerald" | "amber" | "rose" | "ocean";
 
 export interface ColorGradingOption {
@@ -20,8 +21,10 @@ export const COLOR_GRADING_OPTIONS: ColorGradingOption[] = [
 
 interface ThemeContextType {
   styleTheme: StyleTheme;
+  colorMode: ColorMode;
   colorGrading: ColorGrading;
   setStyleTheme: (theme: StyleTheme) => void;
+  setColorMode: (mode: ColorMode) => void;
   toggleStyleTheme: () => void;
   setColorGrading: (color: ColorGrading) => void;
 }
@@ -35,6 +38,14 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       return saved === "sketch" ? "sketch" : "modern";
     } catch {
       return "modern";
+    }
+  });
+
+  const [colorMode, setColorModeState] = useState<ColorMode>(() => {
+    try {
+      return localStorage.getItem("divyield_color_mode") === "dark" ? "dark" : "light";
+    } catch {
+      return "light";
     }
   });
 
@@ -61,6 +72,16 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   useEffect(() => {
     try {
+      localStorage.setItem("divyield_color_mode", colorMode);
+      document.documentElement.setAttribute("data-mode", colorMode);
+      document.documentElement.style.colorScheme = colorMode;
+    } catch (e) {
+      console.warn("Could not save color mode to localStorage", e);
+    }
+  }, [colorMode]);
+
+  useEffect(() => {
+    try {
       localStorage.setItem("divyield_color_grading", colorGrading);
       document.documentElement.setAttribute("data-color", colorGrading);
     } catch (e) {
@@ -84,8 +105,10 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     <ThemeContext.Provider
       value={{
         styleTheme,
+        colorMode,
         colorGrading,
         setStyleTheme,
+        setColorMode: setColorModeState,
         toggleStyleTheme,
         setColorGrading,
       }}
