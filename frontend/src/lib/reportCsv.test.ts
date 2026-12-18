@@ -80,6 +80,6 @@ describe("buildReportCsv", () => {
 
 describe("reportCsvFilename", () => {
   it("includes the period", () => {
-    expect(reportCsvFilename(baseReport())).toBe("dividend-explorer-report-2025-01.csv");
+    expect(reportCsvFilename(baseReport())).toBe("divyield-report-2025-01.csv");
   });
 });

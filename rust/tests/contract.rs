@@ -236,3 +236,46 @@ async fn report_endpoints_keep_their_fields() {
     let (status, _) = request(app, Method::GET, "/api/v1/reports/2025/13").await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
 }
+
+#[tokio::test]
+async fn staged_export_round_trips_once_and_sanitizes_filename() {
+    let dir = tempfile::tempdir().unwrap();
+    let db_path = dir.path().join("contract.db");
+    contract_db(&db_path);
+
+    let app = divyield::build_router(&db_path).unwrap();
+    let pdf_bytes = b"%PDF-1.4 sample";
+    let res = app
+        .oneshot(
+            Request::builder()
+                .method(Method::POST)
+                .uri("/api/v1/export/stage?filename=../../report%222025.pdf")
+                .header("content-type", "application/pdf")
+                .body(Body::from(&pdf_bytes[..]))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let body = res.into_body().collect().await.unwrap().to_bytes();
+    let staged: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    let url = staged["url"].as_str().unwrap();
+
+    let app = divyield::build_router(&db_path).unwrap();
+    let res = app
+        .oneshot(Request::builder().method(Method::GET).uri(url).body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    assert_eq!(res.headers().get("content-type").unwrap(), "application/pdf");
+    assert_eq!(
+        res.headers().get("content-disposition").unwrap(),
+        "attachment; filename=\"report2025.pdf\""
+    );
+    let downloaded = res.into_body().collect().await.unwrap().to_bytes();
+    assert_eq!(&downloaded[..], pdf_bytes);
+
+    let app = divyield::build_router(&db_path).unwrap();
+    let (status, _) = request(app, Method::GET, url).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}

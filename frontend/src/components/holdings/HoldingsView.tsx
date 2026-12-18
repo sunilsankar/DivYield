@@ -37,8 +37,6 @@ interface Row {
   annualIncome: number;
   dividendYield: number;
   currency: string;
-  closed: boolean;
-  realizedPnl?: number | null;
 }
 
 const percent = (value: number) => `${value.toFixed(2)}%`;
@@ -54,10 +52,10 @@ export const HoldingsView: React.FC<HoldingsViewProps> = ({
   const [sortField, setSortField] = useState<SortField>("marketValue");
   const [sortDirection, setSortDirection] = useState<SortDirection>("desc");
 
-  const rows = useMemo(() => {
+  const openRows = useMemo(() => {
     const total = holdings.reduce((sum, h) => sum + h.marketValue, 0);
 
-    const open: Row[] = holdings.map((h) => {
+    return holdings.map((h): Row => {
       const costBasis = h.shares * h.avgPrice;
       return {
         key: `open-${h.id}`,
@@ -72,41 +70,19 @@ export const HoldingsView: React.FC<HoldingsViewProps> = ({
         annualIncome: h.annualDividend,
         dividendYield: h.dividendYield,
         currency: h.currency,
-        closed: false,
       };
     });
-
-    // Closed positions are not held any more: they only carry the realised
-    // result and the price they were bought at.
-    const closed: Row[] = closedPositions.map((p) => ({
-      key: `closed-${p.ticker}`,
-      ticker: p.ticker,
-      name: p.name,
-      shares: p.shares,
-      growth: p.realized_pnl_percent,
-      weight: 0,
-      marketValue: 0,
-      avgPrice: p.average_buy_price,
-      yieldOnCost: 0,
-      annualIncome: 0,
-      dividendYield: 0,
-      currency: p.currency,
-      closed: true,
-      realizedPnl: p.realized_pnl,
-    }));
-
-    return showClosed ? [...open, ...closed] : open;
-  }, [holdings, closedPositions, showClosed]);
+  }, [holdings]);
 
   const visibleRows = useMemo(() => {
     const needle = search.trim().toLowerCase();
     const filtered = needle
-      ? rows.filter(
+      ? openRows.filter(
           (r) =>
             r.ticker.toLowerCase().includes(needle) ||
             r.name.toLowerCase().includes(needle)
         )
-      : rows;
+      : openRows;
 
     return filtered.sort((a, b) => {
       if (sortField === "ticker") {
@@ -118,7 +94,17 @@ export const HoldingsView: React.FC<HoldingsViewProps> = ({
       const valB = b[sortField] ?? 0;
       return sortDirection === "asc" ? valA - valB : valB - valA;
     });
-  }, [rows, search, sortField, sortDirection]);
+  }, [openRows, search, sortField, sortDirection]);
+
+  const filteredClosed = useMemo(() => {
+    const needle = search.trim().toLowerCase();
+    if (!needle) return closedPositions;
+    return closedPositions.filter(
+      (p) =>
+        p.ticker.toLowerCase().includes(needle) ||
+        p.name.toLowerCase().includes(needle)
+    );
+  }, [closedPositions, search]);
 
   const handleSort = (field: SortField) => {
     if (sortField === field) {
@@ -158,6 +144,10 @@ export const HoldingsView: React.FC<HoldingsViewProps> = ({
             </h2>
             <p className="text-xs text-slate-500 mt-1">
               {holdings.length} open position{holdings.length === 1 ? "" : "s"}
+              {showClosed &&
+                ` · ${closedPositions.length} closed position${
+                  closedPositions.length === 1 ? "" : "s"
+                }`}
             </p>
           </div>
           {onTriggerSync && (
@@ -206,9 +196,112 @@ export const HoldingsView: React.FC<HoldingsViewProps> = ({
                 }`}
               />
             </span>
-            Show Closed Positions
+            Show Closed Positions ({closedPositions.length})
           </button>
         </div>
+
+        {/* Closed Positions (shown above open holdings when switched on) */}
+        {showClosed && (
+          <div className="border-b border-slate-200/80 bg-slate-50/40">
+            <div className="flex items-center justify-between px-6 py-2.5 border-b border-slate-100">
+              <span className="text-xs font-bold uppercase tracking-wider text-slate-600">
+                Closed Positions ({filteredClosed.length})
+              </span>
+              <span className="text-[11px] text-slate-400">
+                Derived from completed BUY/SELL history
+              </span>
+            </div>
+            {filteredClosed.length === 0 ? (
+              <p className="px-6 py-6 text-center text-xs text-slate-400">
+                {closedPositions.length === 0
+                  ? "No closed positions found in transaction history."
+                  : "No closed positions match your filter."}
+              </p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="border-b border-slate-100 text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
+                      <th className="py-2.5 px-3">Name</th>
+                      <th className="py-2.5 px-3 text-right">Avg Buy Price</th>
+                      <th className="py-2.5 px-3 text-right">Avg Sell Price</th>
+                      <th className="py-2.5 px-3 text-right">Cost Basis</th>
+                      <th className="py-2.5 px-3 text-right">Return %</th>
+                      <th className="py-2.5 px-3 text-right">Realised P&amp;L</th>
+                      <th className="py-2.5 px-3 text-right">Closed Date</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 text-xs">
+                    {filteredClosed.map((p) => (
+                      <tr key={`closed-${p.ticker}`} className="hover:bg-slate-50/80 transition-colors">
+                        <td className="py-2.5 px-3">
+                          <div className="flex items-center gap-3">
+                            <StockLogo ticker={p.ticker} name={p.name} size="md" />
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5">
+                                <span className="font-semibold text-slate-900 text-sm">
+                                  {p.ticker}
+                                </span>
+                                <span className="text-[10px] px-2 py-0.5 bg-slate-200 rounded-full font-medium text-slate-600">
+                                  Closed
+                                </span>
+                              </div>
+                              <span className="text-[11px] text-slate-500 block truncate max-w-[150px] sm:max-w-[220px]">
+                                {p.name}
+                              </span>
+                            </div>
+                          </div>
+                        </td>
+                        <td className="py-2.5 px-3 text-right text-slate-700 tabular-nums">
+                          {formatCurrency(p.average_buy_price, p.currency)}
+                        </td>
+                        <td className="py-2.5 px-3 text-right text-slate-700 tabular-nums">
+                          {p.average_sell_price === null
+                            ? "-"
+                            : formatCurrency(p.average_sell_price, p.currency)}
+                        </td>
+                        <td className="py-2.5 px-3 text-right text-slate-700 tabular-nums">
+                          {formatCurrency(p.cost_basis, p.currency)}
+                        </td>
+                        <td className="py-2.5 px-3 text-right tabular-nums">
+                          {p.realized_pnl_percent === null ? (
+                            <span className="text-slate-400">-</span>
+                          ) : (
+                            <span
+                              className={`font-semibold ${
+                                p.realized_pnl_percent >= 0 ? "text-emerald-700" : "text-rose-700"
+                              }`}
+                            >
+                              {p.realized_pnl_percent >= 0 ? "+" : ""}
+                              {percent(p.realized_pnl_percent)}
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-3 text-right font-bold tabular-nums">
+                          {p.realized_pnl === null ? (
+                            <span className="text-slate-400">-</span>
+                          ) : (
+                            <span
+                              className={
+                                p.realized_pnl >= 0 ? "text-emerald-700" : "text-rose-700"
+                              }
+                            >
+                              {p.realized_pnl >= 0 ? "+" : ""}
+                              {formatCurrency(p.realized_pnl, p.currency)}
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-3 text-right text-slate-500 tabular-nums">
+                          {p.closed_at ? p.closed_at.slice(0, 10) : "-"}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Table */}
         <div className="overflow-x-auto">
@@ -236,25 +329,16 @@ export const HoldingsView: React.FC<HoldingsViewProps> = ({
                 visibleRows.map((row) => (
                   <tr
                     key={row.key}
-                    className={`hover:bg-slate-50/80 transition-colors duration-150 ${
-                      row.closed ? "bg-slate-50/50 text-slate-500" : ""
-                    }`}
+                    className="hover:bg-slate-50/80 transition-colors duration-150"
                   >
                     {/* Name */}
                     <td className="py-3 px-3">
                       <div className="flex items-center gap-3">
                         <StockLogo ticker={row.ticker} name={row.name} size="md" />
                         <div className="min-w-0">
-                          <div className="flex items-center gap-1.5">
-                            <span className="font-semibold text-slate-900 text-sm">
-                              {row.ticker}
-                            </span>
-                            {row.closed && (
-                              <span className="text-[10px] px-2 py-0.5 bg-slate-200 rounded-full font-medium text-slate-600">
-                                Closed
-                              </span>
-                            )}
-                          </div>
+                          <span className="font-semibold text-slate-900 text-sm">
+                            {row.ticker}
+                          </span>
                           <span className="text-[11px] text-slate-500 block truncate max-w-[150px] sm:max-w-[220px]">
                             {row.name}
                           </span>
@@ -300,20 +384,16 @@ export const HoldingsView: React.FC<HoldingsViewProps> = ({
 
                     {/* Yield on cost */}
                     <td className="py-3 px-3 text-right font-semibold text-indigo-600">
-                      {row.closed ? "-" : percent(row.yieldOnCost)}
+                      {percent(row.yieldOnCost)}
                     </td>
 
                     {/* Annual income */}
                     <td className="py-3 px-3 text-right">
                       <span className="font-bold text-slate-900">
-                        {row.closed
-                          ? row.realizedPnl === null || row.realizedPnl === undefined
-                            ? "-"
-                            : formatCurrency(row.realizedPnl, row.currency)
-                          : formatCurrency(row.annualIncome, row.currency)}
+                        {formatCurrency(row.annualIncome, row.currency)}
                       </span>
                       <span className="block text-[11px] text-slate-400">
-                        {row.closed ? "Realised" : `Yield ${percent(row.dividendYield)}`}
+                        Yield {percent(row.dividendYield)}
                       </span>
                     </td>
                   </tr>

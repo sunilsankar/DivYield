@@ -701,7 +701,7 @@ export function App() {
               <SystemStatusBanner
                 health={health}
                 loading={healthLoading}
-                onRefresh={checkHealth}
+                onRefresh={() => Promise.all([checkHealth(), loadConnections()]).then(() => undefined)}
               />
 
               {/* Statistics Panels */}
@@ -827,7 +827,7 @@ export function App() {
           )}
 
           {currentTab === "reports" && (
-            <ReportsView />
+            <ReportsView appVersion={health?.version} />
           )}
 
           {currentTab === "tax" && (

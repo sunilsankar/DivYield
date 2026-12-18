@@ -44,23 +44,25 @@ export const AllocationChart: React.FC<AllocationChartProps> = ({ data, totalVal
         </div>
       ) : (
         <div className="relative h-60 my-2 flex items-center justify-center">
-          <ResponsiveContainer width="100%" height="100%">
-            <PieChart>
-              <Tooltip
-                content={({ active, payload }) => {
-                  if (active && payload && payload.length) {
-                    const item = payload[0].payload as SectorAllocation;
-                    return (
-                      <div className="bg-slate-900 text-white rounded-xl px-3 py-2 shadow-lg text-xs">
-                        <p className="font-semibold text-white">{item.sector}</p>
-                        <p className="text-emerald-400 font-bold mt-0.5">{formatCurrency(item.value)}</p>
-                        <p className="text-slate-400 text-[11px]">{item.percentage.toFixed(1)}% of total</p>
-                      </div>
-                    );
-                  }
-                  return null;
-                }}
-              />
+          <div className="relative z-10 w-full h-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <PieChart>
+                <Tooltip
+                  wrapperStyle={{ zIndex: 20 }}
+                  content={({ active, payload }) => {
+                    if (active && payload && payload.length) {
+                      const item = payload[0].payload as SectorAllocation;
+                      return (
+                        <div className="bg-slate-900 text-white border border-slate-700 rounded-xl px-3 py-2 shadow-lg text-xs">
+                          <p className="font-semibold text-white">{item.sector}</p>
+                          <p className="text-emerald-400 font-bold mt-0.5">{formatCurrency(item.value)}</p>
+                          <p className="text-slate-400 text-[11px]">{item.percentage.toFixed(1)}% of total</p>
+                        </div>
+                      );
+                    }
+                    return null;
+                  }}
+                />
               <Pie
                 data={data}
                 cx="50%"
@@ -87,9 +89,10 @@ export const AllocationChart: React.FC<AllocationChartProps> = ({ data, totalVal
               </Pie>
             </PieChart>
           </ResponsiveContainer>
+          </div>
 
           {/* Center label */}
-          <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none text-center">
+          <div className="absolute inset-0 z-0 flex flex-col items-center justify-center pointer-events-none text-center">
             <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
               {activeSector ? activeSector.sector : "Holdings Value"}
             </span>

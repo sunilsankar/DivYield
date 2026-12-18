@@ -18,7 +18,6 @@ import { ApiDividendItem, ApiHolding, Holding } from "../../types";
 import { formatCurrency, getDisplayCurrency } from "../../lib/utils";
 import { StockLogo } from "../ui/StockLogo";
 import { useBodyScrollLock } from "../../hooks/useBodyScrollLock";
-import { openUrl } from "@tauri-apps/plugin-opener";
 
 interface DividendCalendarViewProps {
   receivedDividends: ApiDividendItem[];
@@ -1100,15 +1099,6 @@ export const DividendCalendarView: React.FC<DividendCalendarViewProps> = ({
                 {(expandedStockEvent.source || "").toUpperCase() === "YFINANCE" && (
                   <a
                     href={yahooFinanceUrl || "#"}
-                    onClick={(event) => {
-                      if (!yahooFinanceUrl) return;
-                      // Keep the normal anchor behavior in web builds.
-                      if (!("__TAURI_INTERNALS__" in window)) return;
-                      event.preventDefault();
-                      openUrl(yahooFinanceUrl).catch(() => {
-                        window.open(yahooFinanceUrl, "_blank", "noopener,noreferrer");
-                      });
-                    }}
                     target="_blank"
                     rel="noopener noreferrer"
                     title={`Open ${yahooTicker || expandedStockEvent.ticker} on Yahoo Finance`}

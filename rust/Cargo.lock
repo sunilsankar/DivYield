@@ -876,7 +876,7 @@ dependencies = [
 
 [[package]]
 name = "divyield"
-version = "0.9.0-6"
+version = "0.9.0-7"
 dependencies = [
  "aes",
  "axum",
@@ -889,6 +889,9 @@ dependencies = [
  "http-body-util",
  "include_dir",
  "mime_guess",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-foundation",
  "r2d2",
  "r2d2_sqlite",
  "rand 0.8.8",

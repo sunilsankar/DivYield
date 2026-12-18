@@ -95,6 +95,15 @@ pub fn router(state: AppState) -> Router {
             get(routes::export::export_yahoo),
         )
         .route(
+            &format!("{prefix}/export/stage"),
+            axum::routing::post(routes::export::stage_export)
+                .layer(axum::extract::DefaultBodyLimit::max(16 * 1024 * 1024)),
+        )
+        .route(
+            &format!("{prefix}/export/stage/{{id}}"),
+            get(routes::export::download_staged),
+        )
+        .route(
             &format!("{prefix}/mappings"),
             get(routes::mappings::list_mappings).post(routes::mappings::create_mapping),
         )
@@ -331,6 +340,9 @@ pub fn run_app(
         .plugin(tauri_plugin_opener::init())
         .setup(move |app| {
             if desktop_window {
+                use tauri::Manager;
+                use tauri_plugin_opener::OpenerExt;
+
                 let url = tauri::Url::parse(&format!("http://127.0.0.1:{bound_port}"))?;
                 let builder = tauri::WebviewWindowBuilder::new(
                     app.handle(),
@@ -342,7 +354,55 @@ pub fn run_app(
                 .min_inner_size(900.0, 600.0);
                 // maximized() is desktop-only; it does not exist on Android.
                 #[cfg(desktop)]
-                let builder = builder.maximized(true);
+                let builder = {
+                    let app_handle = app.handle().clone();
+                    builder
+                        .maximized(true)
+                        .on_download(|_webview, event| match event {
+                            tauri::webview::DownloadEvent::Requested { destination, .. } => {
+                                #[cfg(target_os = "macos")]
+                                {
+                                    let Some(chosen) = prompt_save_path(destination) else {
+                                        crate::log_info!("Download cancelled by user");
+                                        return false;
+                                    };
+                                    // WKDownload fails if the target path already exists, even after Save As replace confirmation.
+                                    if chosen.is_file() {
+                                        let _ = std::fs::remove_file(&chosen);
+                                    }
+                                    *destination = chosen;
+                                }
+                                crate::log_info!("Saving download to {}", destination.display());
+                                true
+                            }
+                            tauri::webview::DownloadEvent::Finished {
+                                url,
+                                path,
+                                success: false,
+                            } => {
+                                crate::log_error!(
+                                    "Download failed for {url} (path: {})",
+                                    path.as_deref()
+                                        .map(|p| p.display().to_string())
+                                        .unwrap_or_else(|| "<none>".to_string())
+                                );
+                                true
+                            }
+                            _ => true,
+                        })
+                        .on_new_window(move |target_url, _features| {
+                            if matches!(target_url.scheme(), "http" | "https") {
+                                if target_url.host_str() == Some("127.0.0.1") {
+                                    if let Some(window) = app_handle.get_webview_window("main") {
+                                        let _ = window.navigate(target_url);
+                                    }
+                                } else {
+                                    let _ = app_handle.opener().open_url(target_url.as_str(), None::<&str>);
+                                }
+                            }
+                            tauri::webview::NewWindowResponse::Deny
+                        })
+                };
                 builder.build()?;
             }
             Ok(())
@@ -380,6 +440,31 @@ async fn launch_sync(state: AppState) {
 #[cfg(target_os = "android")]
 fn maybe_launch_sync(rt: &tokio::runtime::Runtime, state: AppState) {
     rt.spawn(launch_sync(state));
+}
+
+#[cfg(all(desktop, target_os = "macos"))]
+fn prompt_save_path(default_destination: &std::path::Path) -> Option<std::path::PathBuf> {
+    use objc2::MainThreadMarker;
+    use objc2_app_kit::{NSModalResponseOK, NSSavePanel};
+    use objc2_foundation::{NSString, NSURL};
+
+    let mtm = MainThreadMarker::new()?;
+    let panel = NSSavePanel::savePanel(mtm);
+    panel.setCanCreateDirectories(true);
+    if let Some(parent) = default_destination.parent() {
+        let dir_str = NSString::from_str(&parent.to_string_lossy());
+        let dir_url = NSURL::fileURLWithPath_isDirectory(&dir_str, true);
+        panel.setDirectoryURL(Some(&dir_url));
+    }
+    if let Some(name) = default_destination.file_name().and_then(|n| n.to_str()) {
+        let name_str = NSString::from_str(name);
+        panel.setNameFieldStringValue(&name_str);
+    }
+    if panel.runModal() != NSModalResponseOK {
+        return None;
+    }
+    let path = panel.URL()?.path()?;
+    Some(std::path::PathBuf::from(path.to_string()))
 }
 
 #[cfg(not(target_os = "android"))]

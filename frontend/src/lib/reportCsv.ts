@@ -66,5 +66,5 @@ export function buildReportCsv(report: ReportData): string {
 }
 
 export function reportCsvFilename(report: ReportData): string {
-  return `dividend-explorer-report-${report.period}.csv`;
+  return `divyield-report-${report.period}.csv`;
 }
