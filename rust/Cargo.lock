@@ -876,7 +876,7 @@ dependencies = [
 
 [[package]]
 name = "divyield"
-version = "0.9.0-7"
+version = "1.0.0"
 dependencies = [
  "aes",
  "axum",
