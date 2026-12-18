@@ -18,6 +18,9 @@ import {
   fetchSyncSettings,
   updateSyncSettings,
   fetchIncomePlanner,
+  fetchFutureInvestmentCandidates,
+  fetchFutureInvestmentDiscoveryStatus,
+  startFutureInvestmentDiscovery,
   fetchPreferences,
   updatePreferences,
 } from "./api";
@@ -454,5 +457,83 @@ describe("API Client Tests", () => {
     expect(res.months[0].is_gap).toBe(true);
     expect(res.months[0].recommendations[0].ticker).toBe("O");
     expect(globalThis.fetch).toHaveBeenCalledWith("/api/v1/analytics/income-planner");
+  });
+  it("fetchFutureInvestmentCandidates queries /api/v1/instruments/candidates", async () => {
+    globalThis.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        candidates: [
+          {
+            ticker: "KO_US_EQ",
+            name: "Coca-Cola",
+            instrument_type: "STOCK",
+            typical_days: [15],
+            frequency: "quarterly",
+            payout_months: [3, 6, 9, 12],
+            dividend_yield: 2.25,
+            annual_dividend: 1.94,
+            current_price: 86.0,
+            currency: "USD",
+            payout_amount_per_share: 0.485,
+            last_validated: "2026-02-01",
+            last_dividend_date: "2025-12-15",
+          },
+        ],
+        count: 1,
+        last_synced: "2026-02-01T10:00:00Z",
+        is_syncing: false,
+      }),
+    } as unknown as Response);
+
+    const res = await fetchFutureInvestmentCandidates();
+    expect(res.count).toBe(1);
+    expect(res.candidates[0].ticker).toBe("KO_US_EQ");
+    expect(globalThis.fetch).toHaveBeenCalledWith("/api/v1/instruments/candidates");
+  });
+
+  it("fetchFutureInvestmentDiscoveryStatus queries the progress endpoint", async () => {
+    globalThis.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        is_syncing: true,
+        processed: 10,
+        total: 100,
+        step_message: "Validating candidates...",
+        last_result: null,
+        last_synced: null,
+        count: 0,
+      }),
+    } as unknown as Response);
+
+    const res = await fetchFutureInvestmentDiscoveryStatus();
+    expect(res.is_syncing).toBe(true);
+    expect(res.processed).toBe(10);
+    expect(globalThis.fetch).toHaveBeenCalledWith("/api/v1/instruments/discover/status");
+  });
+
+  it("startFutureInvestmentDiscovery posts to the discover endpoint", async () => {
+    globalThis.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ started: true }),
+    } as unknown as Response);
+
+    const res = await startFutureInvestmentDiscovery();
+    expect(res.started).toBe(true);
+    expect(globalThis.fetch).toHaveBeenCalledWith(
+      "/api/v1/instruments/discover",
+      expect.objectContaining({ method: "POST" })
+    );
+  });
+
+  it("startFutureInvestmentDiscovery reports the backend message", async () => {
+    globalThis.fetch = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 400,
+      json: async () => ({ detail: "Trading 212 API credentials are not configured." }),
+    } as unknown as Response);
+
+    await expect(startFutureInvestmentDiscovery()).rejects.toThrow(
+      "Trading 212 API credentials are not configured."
+    );
   });
 });

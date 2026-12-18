@@ -1,5 +1,24 @@
 import { Trading212Credentials } from '../types';
 
+// Global pacer: keeps at least REQUEST_GAP_MS between two request starts, so
+// parallel calls stay inside the provider's rate limit.
+// ponytail: one pacing chain per provider; the desktop core paces Yahoo the
+// same way (rust/src/yahoo.rs). Raise the gap if Trading 212 answers 429.
+const REQUEST_GAP_MS = 150;
+let lastStart = 0;
+let chain: Promise<void> = Promise.resolve();
+
+function paceRequest(): Promise<void> {
+  chain = chain.then(async () => {
+    const wait = lastStart + REQUEST_GAP_MS - Date.now();
+    if (wait > 0) {
+      await new Promise((resolve) => setTimeout(resolve, wait));
+    }
+    lastStart = Date.now();
+  });
+  return chain;
+}
+
 export class Trading212Client {
   private apiKey: string;
   private apiSecret?: string;
@@ -26,8 +45,8 @@ export class Trading212Client {
     return new Promise(resolve => setTimeout(resolve, ms));
   }
 
-  private async request<T>(path: string, options: { retries?: number; delayMs?: number } = {}): Promise<T> {
-    const { retries = 3, delayMs = 600 } = options;
+  private async request<T>(path: string, options: { retries?: number } = {}): Promise<T> {
+    const { retries = 3 } = options;
     const url = path.startsWith('http')
       ? path
       : `${this.baseUrl}${path.startsWith('/api/v0') ? path.slice('/api/v0'.length) : path}`;
@@ -40,9 +59,7 @@ export class Trading212Client {
     let attempt = 0;
     while (attempt <= retries) {
       try {
-        if (delayMs > 0) {
-          await this.sleep(delayMs);
-        }
+        await paceRequest();
 
         const res = await fetch(url, { method: 'GET', headers });
 

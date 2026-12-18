@@ -1,6 +1,6 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import React, { useMemo } from 'react';
-import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import React, { useMemo, useState } from 'react';
+import { Modal, Pressable, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useTheme } from '../../context/ThemeContext';
 import { DividendEvent, Holding, PortfolioSummary } from '../../types';
 import { formatTicker, StockLogo } from '../common/StockLogo';
@@ -9,7 +9,6 @@ interface DashboardViewProps {
   summary: PortfolioSummary;
   holdings: Holding[];
   dividends: DividendEvent[];
-  monthlyDividends: { month: string; received: number; forecast: number }[];
   onNavigateTab: (tab: any) => void;
 }
 
@@ -27,16 +26,29 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   summary,
   holdings,
   dividends,
-  monthlyDividends,
   onNavigateTab,
 }) => {
   const { theme, isSketch } = useTheme();
   const isPositive = summary.unrealized_pnl >= 0;
   const currSym = getCurrencySymbol(summary.account_currency);
 
+  const currentYear = new Date().getFullYear();
+  const [selectedYear, setSelectedYear] = useState(currentYear);
+  const [yearPickerOpen, setYearPickerOpen] = useState(false);
+
+  // Years that can be picked: the ones in the data plus the current year and
+  // the forecast year.
+  const availableYears = useMemo(() => {
+    const years = new Set<number>([currentYear, currentYear + 1]);
+    for (const d of dividends) {
+      const y = parseInt((d.payment_date || '').slice(0, 4), 10);
+      if (!isNaN(y)) years.add(y);
+    }
+    return Array.from(years).sort((a, b) => a - b);
+  }, [dividends, currentYear]);
+
   // Derive metrics in a single pass
-  const { totalReceivedAllTime, receivedYtd, ttmDividends, forecastNext12Months } = useMemo(() => {
-    const currentYear = new Date().getFullYear().toString();
+  const { totalReceivedAllTime, ttmDividends, forecastNext12Months } = useMemo(() => {
     const now = new Date();
     const todayStr = now.toISOString().slice(0, 10);
     const forward12 = new Date(now);
@@ -48,7 +60,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     const cutoffStr = cutoff.toISOString().slice(0, 10);
 
     let allTime = 0;
-    let ytd = 0;
     let ttm = 0;
     let forecast12 = 0;
 
@@ -57,7 +68,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       if (d.status === 'RECEIVED') {
         allTime += amt;
         const date = d.payment_date || '';
-        if (date.startsWith(currentYear)) ytd += amt;
         if (date >= cutoffStr) ttm += amt;
       } else {
         const date = d.payment_date || '';
@@ -70,21 +80,46 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
     return {
       totalReceivedAllTime: allTime,
-      receivedYtd: ytd,
       ttmDividends: ttm,
       forecastNext12Months: forecast12,
     };
   }, [dividends]);
 
+  // Everything that belongs to the picked year: the monthly bars and the
+  // received/forecast totals of that year.
+  const { monthlySeries, yearReceived, yearForecast } = useMemo(() => {
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const series = months.map(m => ({ month: m, received: 0, forecast: 0 }));
+    const prefix = String(selectedYear);
+    let received = 0;
+    let forecast = 0;
+
+    for (const d of dividends) {
+      const date = d.payment_date || '';
+      if (!date.startsWith(prefix)) continue;
+      const idx = parseInt(date.slice(5, 7), 10) - 1;
+      const amount = d.amount || 0;
+      if (d.status === 'RECEIVED') {
+        received += amount;
+        if (idx >= 0 && idx < 12) series[idx].received += amount;
+      } else {
+        forecast += amount;
+        if (idx >= 0 && idx < 12) series[idx].forecast += amount;
+      }
+    }
+
+    return { monthlySeries: series, yearReceived: received, yearForecast: forecast };
+  }, [dividends, selectedYear]);
+
   // Max for bar chart
   const maxMonthly = useMemo(() => {
     let max = 1;
-    for (const m of monthlyDividends) {
+    for (const m of monthlySeries) {
       const sum = (m.received || 0) + (m.forecast || 0);
       if (sum > max) max = sum;
     }
     return max;
-  }, [monthlyDividends]);
+  }, [monthlySeries]);
 
   const recentDividends = useMemo(
     () => dividends.filter((div) => div.status === 'RECEIVED').slice(0, 6),
@@ -122,10 +157,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   }
 
   return (
-    <ScrollView
-      style={[styles.container, { backgroundColor: theme.background }]}
-      contentContainerStyle={styles.content}
-    >
+    <>
+      <ScrollView
+        style={[styles.container, { backgroundColor: theme.background }]}
+        contentContainerStyle={styles.content}
+      >
       {/* Portfolio Card */}
       <View
         style={[
@@ -199,11 +235,24 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             },
           ]}
         >
-          <Text style={styles.statLabel}>Received YTD</Text>
-          <Text style={[styles.statValue, { color: theme.textPrimary }]}>
-            {currSym}{receivedYtd.toFixed(2)}
+          <Text style={styles.statLabel}>
+            {selectedYear === currentYear
+              ? 'Received YTD'
+              : selectedYear > currentYear
+              ? `Forecast ${selectedYear}`
+              : `Received ${selectedYear}`}
           </Text>
-          <Text style={styles.statSub}>In {new Date().getFullYear()}</Text>
+          <Text style={[styles.statValue, { color: theme.textPrimary }]}>
+            {currSym}
+            {(selectedYear > currentYear ? yearForecast : yearReceived).toFixed(2)}
+          </Text>
+          <Text style={styles.statSub}>
+            {selectedYear === currentYear
+              ? `In ${currentYear}`
+              : selectedYear > currentYear
+              ? 'Projected dividends'
+              : 'Full year cash'}
+          </Text>
         </View>
       </View>
 
@@ -269,11 +318,18 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </View>
             </View>
           </View>
-          <Text style={styles.cardBadge}>{new Date().getFullYear()}</Text>
+          <TouchableOpacity
+            onPress={() => setYearPickerOpen(true)}
+            style={styles.yearButton}
+            accessibilityLabel="Select year"
+          >
+            <Text style={styles.yearButtonText}>{selectedYear}</Text>
+            <MaterialCommunityIcons name="chevron-down" size={14} color="#2563eb" />
+          </TouchableOpacity>
         </View>
 
         <View style={styles.barsContainer}>
-          {monthlyDividends.map((item, idx) => {
+          {monthlySeries.map((item, idx) => {
             const receivedPct = maxMonthly > 0 ? (item.received / maxMonthly) * 100 : 0;
             const forecastPct = maxMonthly > 0 ? (item.forecast / maxMonthly) * 100 : 0;
 
@@ -358,6 +414,43 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         })}
       </View>
     </ScrollView>
+
+      {/* Year picker */}
+      <Modal
+        visible={yearPickerOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setYearPickerOpen(false)}
+      >
+        <Pressable style={styles.modalBackdrop} onPress={() => setYearPickerOpen(false)}>
+          <View style={[styles.yearSheet, { backgroundColor: theme.cardBg, borderColor: theme.cardBorder }]}>
+            {availableYears.map(y => (
+              <TouchableOpacity
+                key={y}
+                onPress={() => {
+                  setSelectedYear(y);
+                  setYearPickerOpen(false);
+                }}
+                style={styles.yearOption}
+              >
+                <Text
+                  style={[
+                    styles.yearOptionText,
+                    { color: theme.textPrimary },
+                    y === selectedYear && styles.yearOptionTextActive,
+                  ]}
+                >
+                  {y}{y > currentYear ? ' (est.)' : ''}
+                </Text>
+                {y === selectedYear && (
+                  <MaterialCommunityIcons name="check" size={16} color={theme.accent} />
+                )}
+              </TouchableOpacity>
+            ))}
+          </View>
+        </Pressable>
+      </Modal>
+    </>
   );
 };
 
@@ -513,14 +606,46 @@ const styles = StyleSheet.create({
     color: '#64748b',
     fontWeight: '600',
   },
-  cardBadge: {
+  yearButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#eff6ff',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 6,
+  },
+  yearButtonText: {
     fontSize: 12,
     fontWeight: '700',
     color: '#2563eb',
-    backgroundColor: '#eff6ff',
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 6,
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.45)',
+    alignItems: 'center',
+    paddingTop: 120,
+  },
+  yearSheet: {
+    width: 200,
+    borderRadius: 14,
+    borderWidth: 1,
+    paddingVertical: 6,
+    elevation: 8,
+  },
+  yearOption: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+  },
+  yearOptionText: {
+    fontSize: 15,
+    fontWeight: '600',
+  },
+  yearOptionTextActive: {
+    fontWeight: '800',
   },
   barsContainer: {
     flexDirection: 'row',

@@ -15,7 +15,11 @@ import {
   NetherlandsTaxData,
   DiversificationResponse,
   IncomePlannerResponse,
+  FutureInvestmentCandidatesResponse,
+  FutureInvestmentDiscoveryStatus,
   Preferences,
+  ReportData,
+  ReportPeriodsResponse,
 } from "../types";
 
 const API_BASE = "/api/v1";
@@ -105,6 +109,45 @@ export async function fetchHoldings(): Promise<HoldingsApiResponse> {
   return res.json();
 }
 
+export interface ClosedPosition {
+  ticker: string;
+  name: string;
+  shares: number;
+  average_buy_price: number;
+  average_sell_price: number | null;
+  cost_basis: number;
+  realized_pnl: number | null;
+  realized_pnl_percent: number | null;
+  currency: string;
+  closed_at: string | null;
+}
+
+export async function fetchClosedPositions(): Promise<ClosedPosition[]> {
+  const res = await fetch(`${API_BASE}/holdings/closed`);
+  if (!res.ok) {
+    throw new Error(`Failed to load closed positions (${res.status})`);
+  }
+  const data = await res.json();
+  return data.positions || [];
+}
+
+export async function fetchReportPeriods(): Promise<ReportPeriodsResponse> {
+  const res = await fetch(`${API_BASE}/reports/periods`);
+  if (!res.ok) {
+    throw new Error(`Failed to load report periods (${res.status})`);
+  }
+  return res.json();
+}
+
+export async function fetchReport(year: number, month?: number): Promise<ReportData> {
+  const path = month === undefined ? `${year}` : `${year}/${month}`;
+  const res = await fetch(`${API_BASE}/reports/${path}`);
+  if (!res.ok) {
+    throw new Error(`Failed to load report (${res.status})`);
+  }
+  return res.json();
+}
+
 export async function fetchTransactions(
   limit: number = 50,
   offset: number = 0,
@@ -160,6 +203,7 @@ export async function fetchSyncStatus(): Promise<{
   current_step?: number;
   total_steps?: number;
   step_message?: string | null;
+  last_result?: SyncResult | null;
 }> {
   const res = await fetch(`${API_BASE}/sync/status`);
   if (!res.ok) {
@@ -264,6 +308,31 @@ export async function fetchIncomePlanner(): Promise<IncomePlannerResponse> {
   const res = await fetch(`${API_BASE}/analytics/income-planner`);
   if (!res.ok) {
     throw new Error(`Failed to load income planner data (${res.status})`);
+  }
+  return res.json();
+}
+
+export async function fetchFutureInvestmentCandidates(): Promise<FutureInvestmentCandidatesResponse> {
+  const res = await fetch(`${API_BASE}/instruments/candidates`);
+  if (!res.ok) {
+    throw new Error(`Failed to load future investment candidates (${res.status})`);
+  }
+  return res.json();
+}
+
+export async function fetchFutureInvestmentDiscoveryStatus(): Promise<FutureInvestmentDiscoveryStatus> {
+  const res = await fetch(`${API_BASE}/instruments/discover/status`);
+  if (!res.ok) {
+    throw new Error(`Failed to load discovery status (${res.status})`);
+  }
+  return res.json();
+}
+
+export async function startFutureInvestmentDiscovery(): Promise<{ started: boolean }> {
+  const res = await fetch(`${API_BASE}/instruments/discover`, { method: "POST" });
+  if (!res.ok) {
+    const body = await res.json().catch(() => null);
+    throw new Error(body?.detail || `Failed to start the discovery sync (${res.status})`);
   }
   return res.json();
 }

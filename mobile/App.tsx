@@ -15,9 +15,9 @@ import { PlannerView } from './src/components/planner/PlannerView';
 import { SettingsView } from './src/components/settings/SettingsView';
 import { ThemeProvider, useTheme } from './src/context/ThemeContext';
 import {
+  getClosedPositions,
   getDividends,
   getHoldings,
-  getMonthlyDividends,
   getPortfolioSummary,
   getSetting,
   getTransactions,
@@ -27,6 +27,7 @@ import { isPinSet } from './src/services/security';
 import { runSync } from './src/services/sync';
 import { checkAppUpdateSilently } from './src/services/updates';
 import {
+  ClosedPosition,
   DividendEvent,
   Holding,
   PortfolioSummary,
@@ -50,11 +51,9 @@ function MainApp() {
     account_currency: 'EUR',
   });
   const [holdings, setHoldings] = useState<Holding[]>([]);
+  const [closedPositions, setClosedPositions] = useState<ClosedPosition[]>([]);
   const [dividends, setDividends] = useState<DividendEvent[]>([]);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
-  const [monthlyDividends, setMonthlyDividends] = useState<
-    Array<{ month: string; received: number; forecast: number }>
-  >([]);
   const [lastSynced, setLastSynced] = useState<string | null>(null);
 
   const [syncProgress, setSyncProgress] = useState<SyncProgress>({
@@ -97,16 +96,16 @@ function MainApp() {
     try {
       const s = await getPortfolioSummary();
       const h = await getHoldings();
+      const cp = await getClosedPositions();
       const d = await getDividends();
       const tx = await getTransactions(2000);
-      const m = await getMonthlyDividends();
       const ls = await getSetting('last_synced', '');
 
       setSummary(s);
       setHoldings(h);
+      setClosedPositions(cp);
       setDividends(d);
       setTransactions(tx);
-      setMonthlyDividends(m);
       if (ls) setLastSynced(ls);
     } catch (e) {
       console.error('Error loading database data:', e);
@@ -193,12 +192,13 @@ function MainApp() {
             summary={summary}
             holdings={holdings}
             dividends={dividends}
-            monthlyDividends={monthlyDividends}
             onNavigateTab={setCurrentTab}
           />
         )}
 
-        {currentTab === 'holdings' && <HoldingsView holdings={holdings} />}
+        {currentTab === 'holdings' && (
+          <HoldingsView holdings={holdings} closedPositions={closedPositions} />
+        )}
 
         {currentTab === 'calendar' && <CalendarView dividends={dividends} />}
 

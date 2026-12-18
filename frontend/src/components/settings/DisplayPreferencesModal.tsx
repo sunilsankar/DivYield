@@ -1,6 +1,6 @@
 import React from "react";
-import { X, Sparkles, Palette, Check } from "lucide-react";
-import { useTheme, COLOR_GRADING_OPTIONS, ColorGrading } from "@/context/ThemeContext";
+import { X, Sparkles, Palette, Check, Moon, Sun } from "lucide-react";
+import { useTheme, COLOR_GRADING_OPTIONS, ColorGrading, ColorMode } from "@/context/ThemeContext";
 import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
 
 interface DisplayPreferencesModalProps {
@@ -12,7 +12,7 @@ export const DisplayPreferencesModal: React.FC<DisplayPreferencesModalProps> = (
   isOpen,
   onClose,
 }) => {
-  const { styleTheme, colorGrading, setStyleTheme, setColorGrading } = useTheme();
+  const { styleTheme, colorMode, colorGrading, setStyleTheme, setColorMode, setColorGrading } = useTheme();
 
   useBodyScrollLock(isOpen);
 
@@ -102,7 +102,47 @@ export const DisplayPreferencesModal: React.FC<DisplayPreferencesModalProps> = (
             </div>
           </div>
 
-          {/* 2. Color Grading Palette */}
+          {/* 2. Light / Dark appearance */}
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-2.5">
+              Appearance
+            </label>
+            <div className="grid grid-cols-2 gap-3">
+              {(["light", "dark"] as ColorMode[]).map((mode) => {
+                const isSelected = colorMode === mode;
+                return (
+                  <button
+                    key={mode}
+                    type="button"
+                    onClick={() => setColorMode(mode)}
+                    className={`p-3.5 rounded-xl border text-left transition-all ${
+                      isSelected
+                        ? "border-primary bg-primary-light/40 ring-2 ring-primary-ring shadow-sm"
+                        : "border-slate-200 hover:border-slate-300 bg-white"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between mb-1.5">
+                      <span className="font-semibold text-sm text-slate-900 capitalize">
+                        {mode}
+                      </span>
+                      {isSelected && (
+                        <span className="w-4 h-4 rounded-full bg-primary text-white flex items-center justify-center">
+                          <Check className="w-2.5 h-2.5" />
+                        </span>
+                      )}
+                    </div>
+                    {mode === "dark" ? (
+                      <Moon className="w-4 h-4 text-slate-500" />
+                    ) : (
+                      <Sun className="w-4 h-4 text-amber-500" />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* 3. Color Grading Palette */}
           <div>
             <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-2.5 flex items-center gap-1.5">
               <span>Color Grading</span>

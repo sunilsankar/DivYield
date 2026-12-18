@@ -13,6 +13,7 @@ import { DividendsView } from "./components/dividends/DividendsView";
 import { DividendCalendarView } from "./components/dividends/DividendCalendarView";
 import { AnalyticsView } from "./components/analytics/AnalyticsView";
 import { DiversificationView } from "./components/diversification/DiversificationView";
+import { ReportsView } from "./components/reports/ReportsView";
 import { IncomePlannerView } from "./components/planner/IncomePlannerView";
 import { TaxEstimatorView } from "./components/tax/TaxEstimatorView";
 import { DataToolsView } from "./components/data/DataToolsView";
@@ -29,11 +30,13 @@ import {
   HoldingItem,
   ApiDividendItem,
   UpdateCheckResult,
+  SyncResult,
 } from "./types";
 import {
   fetchConnections,
   fetchPortfolioSummary,
   fetchHoldings,
+  fetchClosedPositions,
   fetchDividends,
   fetchExpectedDividends,
   triggerSync,
@@ -47,6 +50,7 @@ import {
   updateSyncSettings,
   fetchPreferences,
   updatePreferences,
+  type ClosedPosition,
 } from "./lib/api";
 import { getDisplayCurrency, setDisplayCurrency } from "@/lib/utils";
 
@@ -152,6 +156,7 @@ export function App() {
     setDisplayCurrency(summary?.currency);
   }, [summary?.currency]);
   const [liveHoldings, setLiveHoldings] = useState<HoldingItem[]>([]);
+  const [closedPositions, setClosedPositions] = useState<ClosedPosition[]>([]);
   const [liveDividends, setLiveDividends] = useState<ApiDividendItem[]>([]);
   const [liveExpected, setLiveExpected] = useState<ApiDividendItem[]>([]);
   const [isSyncing, setIsSyncing] = useState<boolean>(false);
@@ -258,7 +263,7 @@ export function App() {
     }
   };
 
-  // Health fetch function connecting to FastAPI
+  // Health fetch function connecting to the API
   const checkHealth = async () => {
     setHealthLoading(true);
     const start = performance.now();
@@ -301,16 +306,24 @@ export function App() {
 
   const loadLiveData = async () => {
     try {
-      const [sumRes, holdRes, divRes, expRes, syncRes] = await Promise.allSettled([
-        fetchPortfolioSummary(),
-        fetchHoldings(),
-        fetchDividends(),
-        fetchExpectedDividends(),
-        fetchSyncStatus(),
-      ]);
+      const [sumRes, holdRes, divRes, expRes, syncRes, closedRes] =
+        await Promise.allSettled([
+          fetchPortfolioSummary(),
+          fetchHoldings(),
+          fetchDividends(),
+          fetchExpectedDividends(),
+          fetchSyncStatus(),
+          fetchClosedPositions(),
+        ]);
 
       if (sumRes.status === "fulfilled") setSummary(sumRes.value);
       if (holdRes.status === "fulfilled") setLiveHoldings(holdRes.value.holdings);
+      if (closedRes.status === "fulfilled") {
+        setClosedPositions(closedRes.value);
+      } else {
+        // Surface closed positions fetch failure so user knows data is missing
+        setNotification("Failed to load closed positions — check API connection");
+      }
       if (divRes.status === "fulfilled") setLiveDividends(divRes.value.dividends);
       if (expRes.status === "fulfilled") setLiveExpected(expRes.value.dividends);
       if (syncRes.status === "fulfilled" && syncRes.value.last_synced) {
@@ -389,7 +402,7 @@ export function App() {
       if (res.update_available) {
         setNotification(`Update available: ${res.latest_version}. Check the banner above to download.`);
       } else {
-        const latest = res.latest_version || (health?.version ? `v${health.version}` : "v0.8.0-beta");
+        const latest = res.latest_version || (health?.version ? `v${health.version}` : "v1.0.0");
         setNotification(`DivYield is up to date (latest tag: ${latest}).`);
       }
     } catch (err: unknown) {
@@ -400,7 +413,7 @@ export function App() {
     }
   };
 
-  // Primary Sync handler calling FastAPI /api/v1/sync
+  // Primary Sync handler calling /api/v1/sync
   const handleSyncNow = async () => {
     if (isSyncing) return;
     setIsSyncing(true);
@@ -411,41 +424,53 @@ export function App() {
     });
     setNotification(null);
 
-    // Poll sync progress every 1s while sync is running
-    const pollInterval = window.setInterval(async () => {
-      try {
-        const status = await fetchSyncStatus();
-        if (status.is_syncing && status.current_step && status.total_steps) {
-          setSyncProgress({
-            currentStep: status.current_step,
-            totalSteps: status.total_steps,
-            stepMessage: status.step_message || "Synchronizing...",
-          });
-        }
-      } catch {
-        // ignore polling errors during sync
-      }
-    }, 1000);
-
     try {
       const res = await triggerSync();
-      if (res.success) {
+      if (!res.success) {
+        setNotification(`Sync notice: ${res.error || res.message || "Sync notice"}`);
+        return;
+      }
+
+      // The sync runs in the background; poll until it reports back.
+      const deadline = Date.now() + 15 * 60 * 1000;
+      let result: SyncResult | null = null;
+      while (Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+        const status = await fetchSyncStatus();
+        if (status.is_syncing) {
+          if (status.current_step && status.total_steps) {
+            setSyncProgress({
+              currentStep: status.current_step,
+              totalSteps: status.total_steps,
+              stepMessage: status.step_message || "Synchronizing...",
+            });
+          }
+        } else {
+          result = status.last_result ?? null;
+          break;
+        }
+      }
+
+      if (!result) {
+        setNotification("Sync is still running in the background. Check the sync status.");
+        return;
+      }
+      if (result.success) {
         setNotification(
-          res.message ||
-            `Sync complete! ${res.holdings_count ?? 0} holdings, ${res.dividends_count ?? 0} received dividends synced from Trading 212.`
+          result.message ||
+            `Sync complete! ${result.holdings_count ?? 0} holdings, ${result.dividends_count ?? 0} received dividends synced from Trading 212.`
         );
         const now = new Date();
         setLastSyncedText(`Today, ${now.getHours()}:${String(now.getMinutes()).padStart(2, "0")}`);
         await Promise.all([loadLiveData(), loadConnections()]);
       } else {
-        const msg = res.error || res.message || "Sync notice";
+        const msg = result.error || result.message || "Sync notice";
         setNotification(`Sync notice: ${msg}`);
       }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Sync failed";
       setNotification(`Sync error: ${msg}`);
     } finally {
-      clearInterval(pollInterval);
       setSyncProgress(null);
       setIsSyncing(false);
       setTimeout(() => setNotification(null), 8000);
@@ -676,7 +701,7 @@ export function App() {
               <SystemStatusBanner
                 health={health}
                 loading={healthLoading}
-                onRefresh={checkHealth}
+                onRefresh={() => Promise.all([checkHealth(), loadConnections()]).then(() => undefined)}
               />
 
               {/* Statistics Panels */}
@@ -748,6 +773,7 @@ export function App() {
           {currentTab === "holdings" && (
             <HoldingsView
               holdings={activeHoldings}
+              closedPositions={closedPositions}
               onTriggerSync={handleSyncNow}
               isSyncing={isSyncing}
             />
@@ -764,6 +790,7 @@ export function App() {
           {currentTab === "dividends" && (
             <DividendsView
               receivedDividends={liveDividends}
+              expectedDividends={liveExpected}
               monthlyChartData={monthlyDividends}
               totalAnnualExpected={forwardAnnualDividend > 0 ? forwardAnnualDividend : trailing12Months}
               onOpenCalendar={() => setCurrentTab("calendar")}
@@ -797,6 +824,10 @@ export function App() {
               onNavigateToHoldings={() => setCurrentTab("holdings")}
               onNavigateToSync={() => setCurrentTab("connections")}
             />
+          )}
+
+          {currentTab === "reports" && (
+            <ReportsView appVersion={health?.version} />
           )}
 
           {currentTab === "tax" && (
@@ -883,7 +914,7 @@ export function App() {
                         Application Lock & Password Protection
                       </span>
                       <span className="text-[11px] text-slate-500">
-                        Protect your portfolio on launch with an encrypted OS keychain password
+                        Protect your portfolio on launch with an encrypted local password
                       </span>
                     </div>
                   </div>
@@ -983,7 +1014,7 @@ export function App() {
               {/* Security Audit Badge in Settings */}
               <div className="p-4 bg-slate-50 border border-slate-200/80 rounded-xl text-xs space-y-1.5">
                 <span className="font-bold text-slate-900 block text-xs">Security & Privacy Checklist</span>
-                <p className="text-slate-600">✓ OS Keychain credential storage enabled (Fernet AES fallback)</p>
+                <p className="text-slate-600">✓ Encrypted credential storage enabled (Fernet AES-256 file)</p>
                 <p className="text-slate-600">✓ Trading 212 order execution strictly forbidden and disabled</p>
                 <p className="text-slate-600">✓ Zero secrets written to SQLite or browser storage</p>
               </div>
@@ -994,7 +1025,7 @@ export function App() {
                   <span className="font-bold text-slate-900 text-xs">Application & System Integration</span>
                   <div className="flex items-center gap-2">
                     <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700">
-                      {health?.version ? `v${health.version}` : "v0.8.0-beta"}
+                      {health?.version ? `v${health.version}` : "v1.0.0"}
                     </span>
                     <button
                       onClick={handleCheckUpdate}
@@ -1163,7 +1194,7 @@ export function App() {
 
             <p className="text-xs text-slate-600 leading-relaxed">
               {resetWipeCredentials
-                ? "This will permanently delete all synced holdings, transactions, and dividend records from your local database, AND remove your saved Trading 212 API key from the OS Keychain. DivYield will revert to its initial clean state."
+                ? "This will permanently delete all synced holdings, transactions, and dividend records from your local database, AND remove your saved Trading 212 API key from encrypted storage. DivYield will revert to its initial clean state."
                 : "This will permanently delete all synced holdings, transactions, and dividend records from your local database. Your saved API key will remain intact so you can immediately re-sync fresh data."}
             </p>
 
@@ -1199,7 +1230,7 @@ export function App() {
             <span>Local-first portfolio & dividend tracker</span>
           </div>
           <div>
-            FastAPI `/api/v1` • SQLite (WAL) • Strict Read-Only Trading 212
+            Axum `/api/v1` • SQLite (WAL) • Strict Read-Only Trading 212
           </div>
         </div>
       </footer>

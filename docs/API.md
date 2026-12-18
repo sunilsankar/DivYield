@@ -27,6 +27,15 @@ Raw credentials are never returned.
 ## Sync
 `POST /api/v1/sync`
 
+## Future investments
+A separate sync that validates Trading 212 instruments against Yahoo Finance and
+keeps the ones with a real dividend schedule.
+- `POST /api/v1/instruments/discover` — starts the discovery sync in the background
+- `GET /api/v1/instruments/discover/status` — progress and last result
+- `GET /api/v1/instruments/candidates` — the validated candidates
+- `GET /api/v1/analytics/income-planner` — every month also carries
+  `missing_days_count` and `missing_day_suggestions` (one instrument per empty day)
+
 ## Portfolio
 - `GET /api/v1/portfolio`
 - `GET /api/v1/holdings`

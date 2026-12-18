@@ -1,0 +1,69 @@
+[package]
+name = "divyield"
+# Bundle version: the MSI target needs a numeric-only pre-release identifier.
+version = "1.0.0"
+edition = "2021"
+description = "DivYield backend and desktop shell"
+
+[lib]
+name = "divyield"
+path = "src/lib.rs"
+# The Android build loads the library into the Kotlin activity.
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[[bin]]
+name = "divyield"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+aes = "0.8"
+axum = "0.8"
+base64 = "0.22"
+block-padding = "0.3"
+cbc = { version = "0.1", features = ["block-padding"] }
+chrono = "0.4"
+form_urlencoded = "1"
+hmac = "0.12"
+include_dir = "0.7"
+mime_guess = "2"
+r2d2 = "0.8"
+r2d2_sqlite = "0.38"
+rand = "0.8"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+rusqlite = { version = "0.43", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+sha2 = "0.10"
+tauri = { version = "2", features = [] }
+tauri-plugin-opener = "^2"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "time"] }
+tower-http = { version = "0.6", features = ["cors"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "NSApplication",
+    "NSPanel",
+    "NSResponder",
+    "NSSavePanel",
+    "NSWindow",
+] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "NSString",
+    "NSURL",
+] }
+
+[dev-dependencies]
+http-body-util = "0.1"
+tempfile = "3"
+tower = { version = "0.5", features = ["util"] }
+
+[profile.release]
+strip = true
+lto = true
+codegen-units = 1

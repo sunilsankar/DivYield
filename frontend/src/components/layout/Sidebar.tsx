@@ -13,6 +13,7 @@ import {
   ArrowLeftRight,
   Edit3,
   Target,
+  FileText,
 } from "lucide-react";
 
 export type NavTab =
@@ -24,6 +25,7 @@ export type NavTab =
   | "analytics"
   | "planner"
   | "diversification"
+  | "reports"
   | "tax"
   | "data-tools"
   | "connections"
@@ -75,6 +77,11 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentTab, onTabChange }) => 
       id: "diversification",
       label: "Diversification",
       icon: <ShieldCheck className="w-4 h-4" />,
+    },
+    {
+      id: "reports",
+      label: "Reports",
+      icon: <FileText className="w-4 h-4" />,
     },
     {
       id: "tax",

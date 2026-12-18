@@ -1,12 +1,12 @@
-import React from "react";
-import { Database, Server, ShieldCheck } from "lucide-react";
+import React, { useEffect, useState } from "react";
+import { Check, Database, RefreshCw, Server, ShieldCheck } from "lucide-react";
 import { HealthStatus } from "@/types";
 import { getDisplayCurrency } from "@/lib/utils";
 
 interface SystemStatusBannerProps {
   health: HealthStatus | null;
   loading: boolean;
-  onRefresh: () => void;
+  onRefresh: () => Promise<void> | void;
 }
 
 export const SystemStatusBanner: React.FC<SystemStatusBannerProps> = ({
@@ -14,6 +14,27 @@ export const SystemStatusBanner: React.FC<SystemStatusBannerProps> = ({
   loading,
   onRefresh,
 }) => {
+  const [justChecked, setJustChecked] = useState(false);
+
+  useEffect(() => {
+    if (!justChecked) return;
+    const timer = window.setTimeout(() => setJustChecked(false), 2000);
+    return () => window.clearTimeout(timer);
+  }, [justChecked]);
+
+  const handleCheck = async () => {
+    await onRefresh();
+    setJustChecked(true);
+  };
+
+  const checkedTime = health?.timestamp
+    ? new Date(health.timestamp).toLocaleTimeString([], {
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+      })
+    : null;
+
   return (
     <div className="bg-slate-50/80 rounded-2xl border border-slate-200/80 p-4 transition-all duration-200">
       <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
@@ -42,7 +63,10 @@ export const SystemStatusBanner: React.FC<SystemStatusBannerProps> = ({
               </span>
             </div>
             <p className="text-xs text-slate-500 mt-0.5">
-              SQLite (WAL Mode) • Local-first API • Currency: {getDisplayCurrency()}
+              SQLite (WAL Mode) • Local-first API
+              {typeof health?.latencyMs === "number" ? ` (${health.latencyMs}ms)` : ""} • Currency:{" "}
+              {getDisplayCurrency()}
+              {checkedTime ? ` • Checked ${checkedTime}` : ""}
             </p>
           </div>
         </div>
@@ -64,10 +88,22 @@ export const SystemStatusBanner: React.FC<SystemStatusBannerProps> = ({
           </div>
 
           <button
-            onClick={onRefresh}
-            className="text-xs font-medium text-indigo-600 hover:text-indigo-800 ml-1 transition-colors"
+            type="button"
+            onClick={handleCheck}
+            disabled={loading}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-xs font-medium text-indigo-600 hover:text-indigo-800 ml-1 transition-colors cursor-pointer disabled:opacity-60"
           >
-            Check status
+            {justChecked && !loading ? (
+              <>
+                <Check className="w-3.5 h-3.5 text-emerald-600" />
+                <span className="text-emerald-700">Checked</span>
+              </>
+            ) : (
+              <>
+                <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
+                <span>{loading ? "Checking..." : "Check status"}</span>
+              </>
+            )}
           </button>
         </div>
       </div>

@@ -9,11 +9,17 @@ import {
   Coins,
   TrendingUp,
   Layers,
+  ExternalLink,
+  Info,
 } from "lucide-react";
-import { fetchIncomePlanner } from "../../lib/api";
+import {
+  fetchIncomePlanner,
+  fetchFutureInvestmentDiscoveryStatus,
+  startFutureInvestmentDiscovery,
+} from "../../lib/api";
 import { IncomePlannerResponse, PlannerMonth } from "../../types";
 import { StockLogo } from "../ui/StockLogo";
-import { getDisplayCurrency } from "@/lib/utils";
+import { getDisplayCurrency, getTrading212InstrumentUrl } from "@/lib/utils";
 
 interface IncomePlannerViewProps {
   onNavigateToHoldings?: () => void;
@@ -25,6 +31,10 @@ export const IncomePlannerView: React.FC<IncomePlannerViewProps> = () => {
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
   const [selectedMonthIndex, setSelectedMonthIndex] = useState<number>(0);
+  const [discovering, setDiscovering] = useState<boolean>(false);
+  const [discoveryMsg, setDiscoveryMsg] = useState<string | null>(null);
+  const [discoveryError, setDiscoveryError] = useState<string | null>(null);
+  const [showStabilityInfo, setShowStabilityInfo] = useState<boolean>(false);
 
   const loadData = async () => {
     try {
@@ -45,6 +55,38 @@ export const IncomePlannerView: React.FC<IncomePlannerViewProps> = () => {
   useEffect(() => {
     loadData();
   }, []);
+
+  // Separate sync: validate Trading 212 instruments against Yahoo Finance and
+  // keep the ones with a real dividend schedule.
+  const runDiscovery = async () => {
+    setDiscovering(true);
+    setDiscoveryError(null);
+    setDiscoveryMsg(null);
+    try {
+      await startFutureInvestmentDiscovery();
+      for (let i = 0; i < 240; i++) {
+        const status = await fetchFutureInvestmentDiscoveryStatus();
+        if (!status.is_syncing) {
+          if (status.last_result && !status.last_result.success) {
+            setDiscoveryError(status.last_result.message);
+          } else {
+            setDiscoveryMsg(status.last_result?.message || "Discovery finished");
+          }
+          break;
+        }
+        setDiscoveryMsg(
+          status.step_message ||
+            `Scanning Trading 212 (${status.processed}/${status.total})`
+        );
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+      }
+      await loadData();
+    } catch (err: any) {
+      setDiscoveryError(err.message || "Discovery failed");
+    } finally {
+      setDiscovering(false);
+    }
+  };
 
   const formatCurrency = (val: number, cur: string = getDisplayCurrency()) => {
     return new Intl.NumberFormat("en-US", {
@@ -112,6 +154,15 @@ export const IncomePlannerView: React.FC<IncomePlannerViewProps> = () => {
             </span>
           </div>
           <button
+            onClick={runDiscovery}
+            disabled={discovering}
+            title="Scan Trading 212 for new dividend payers"
+            className="flex items-center gap-2 px-3 py-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded-xl border border-indigo-200/80 text-xs font-semibold transition disabled:opacity-60"
+          >
+            <Sparkles className={`w-4 h-4 ${discovering ? "animate-pulse" : ""}`} />
+            {discovering ? "Discovering..." : "Discover new stocks"}
+          </button>
+          <button
             onClick={loadData}
             title="Refresh Income Analysis"
             className="p-2 bg-slate-50 hover:bg-slate-100 text-slate-600 rounded-xl border border-slate-200 transition"
@@ -120,6 +171,18 @@ export const IncomePlannerView: React.FC<IncomePlannerViewProps> = () => {
           </button>
         </div>
       </div>
+
+      {(discoveryMsg || discoveryError) && (
+        <div
+          className={`px-4 py-2.5 rounded-xl border text-xs font-medium ${
+            discoveryError
+              ? "bg-rose-50 border-rose-200 text-rose-700"
+              : "bg-indigo-50/60 border-indigo-200/70 text-indigo-700"
+          }`}
+        >
+          {discoveryError || discoveryMsg}
+        </div>
+      )}
 
       {/* KPI Stats Strip */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -161,10 +224,21 @@ export const IncomePlannerView: React.FC<IncomePlannerViewProps> = () => {
           </div>
         </div>
 
-        <div className="bg-white p-4 rounded-xl border border-slate-200/80 shadow-2xs">
+        <div className="bg-white p-4 rounded-xl border border-slate-200/80 shadow-2xs relative">
           <div className="flex items-center justify-between text-slate-500 mb-1">
             <span className="text-xs font-medium">Distribution Stability</span>
-            <TrendingUp className="w-4 h-4 text-blue-500" />
+            <div className="flex items-center gap-1">
+              <TrendingUp className="w-4 h-4 text-blue-500" />
+              <button
+                type="button"
+                onClick={(e) => { e.stopPropagation(); setShowStabilityInfo(!showStabilityInfo); }}
+                onBlur={() => setShowStabilityInfo(false)}
+                aria-label="Distribution Stability explanation"
+                className="p-1 text-slate-400 hover:text-slate-600 focus:outline-none focus:ring-2 focus:ring-blue-500 rounded"
+              >
+                <Info className="w-4 h-4" />
+              </button>
+            </div>
           </div>
           <div className="text-xl font-bold text-slate-900">
             {data.gap_months_count <= 2
@@ -178,6 +252,23 @@ export const IncomePlannerView: React.FC<IncomePlannerViewProps> = () => {
               ? "Consistent monthly flow"
               : "Concentrated payout quarters"}
           </div>
+
+          {showStabilityInfo && (
+            <div
+              className="absolute bottom-full left-0 mb-2 w-72 p-3 bg-slate-900 text-slate-100 text-xs rounded-lg shadow-lg border border-slate-700 z-10 animate-in fade-in-0 zoom-in-95"
+              role="tooltip"
+            >
+              <div className="font-medium mb-1">Distribution Stability</div>
+              <div className="space-y-1 text-slate-300 leading-relaxed">
+                <p>Measures how evenly expected dividends are spread across the next 12 months.</p>
+                <p className="mt-1"><strong>High</strong> (0–2 gap months): Consistent monthly flow.</p>
+                <p><strong>Moderate</strong> (3–5 gap months): Some months below average.</p>
+                <p><strong>Lumpy</strong> (6+ gap months): Payouts concentrated in few quarters.</p>
+                <p className="mt-1">Based on <em>gap months</em> — months where projected income falls below the monthly average.</p>
+              </div>
+              <div className="absolute bottom-0 left-1/2 -translate-x-1/2 translate-y-full w-0 h-0 border-4 border-transparent border-t-slate-900" />
+            </div>
+          )}
         </div>
       </div>
 
@@ -296,6 +387,11 @@ export const IncomePlannerView: React.FC<IncomePlannerViewProps> = () => {
                   <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 flex items-center gap-1">
                     <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
                     Target Achieved ({formatCurrency(selectedMonth.total_amount, data.currency)})
+                  </span>
+                )}
+                {selectedMonth.missing_days_count > 0 && (
+                  <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700">
+                    {selectedMonth.missing_days_count} Empty Days
                   </span>
                 )}
               </div>
@@ -431,6 +527,97 @@ export const IncomePlannerView: React.FC<IncomePlannerViewProps> = () => {
               </p>
             </div>
           )}
+
+          {/* New Trading 212 dividend payers for the empty days */}
+          {selectedMonth.missing_day_suggestions.length > 0 ? (
+            <div className="space-y-3">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <Sparkles className="w-4 h-4 text-indigo-500" />
+                  <h4 className="text-sm font-bold text-slate-900">
+                    New Dividend Stocks for {selectedMonth.month_name}
+                  </h4>
+                </div>
+                <span className="text-xs text-slate-400">
+                  Trading 212 instruments that pay on the empty days
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
+                {selectedMonth.missing_day_suggestions.map((suggestion) => (
+                  <div
+                    key={`${suggestion.ticker}-${suggestion.day}`}
+                    className="p-3.5 rounded-xl border border-slate-200/80 bg-slate-50/40 flex gap-3"
+                  >
+                    <div className="flex flex-col items-center justify-center w-12 shrink-0 rounded-lg bg-indigo-50 border border-indigo-100 text-indigo-700">
+                      <span className="text-[9px] uppercase font-semibold">
+                        {suggestion.credited_date_display.split(" ")[0]}
+                      </span>
+                      <span className="text-sm font-bold leading-none">
+                        {suggestion.day}
+                      </span>
+                    </div>
+
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <StockLogo ticker={suggestion.ticker} name={suggestion.name} size="sm" />
+                        <span className="font-bold text-slate-900 text-xs">
+                          {suggestion.ticker.replace(/_EQ$/, "")}
+                        </span>
+                        <span className="text-[9px] font-semibold uppercase px-1.5 py-0.5 rounded bg-slate-200/70 text-slate-600">
+                          {suggestion.instrument_type}
+                        </span>
+                        <span className="text-[9px] font-semibold uppercase px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-700">
+                          Future Investment
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-slate-500 truncate mt-0.5">
+                        {suggestion.name}
+                      </div>
+                      <div className="flex items-center gap-3 mt-1 text-[11px]">
+                        <span className="font-semibold text-emerald-600">
+                          {suggestion.dividend_yield.toFixed(2)}%
+                        </span>
+                        <span className="text-slate-500">
+                          {formatCurrency(
+                            suggestion.current_price,
+                            suggestion.currency || data.currency
+                          )}
+                        </span>
+                      </div>
+                      <div className="text-[10px] text-slate-400 mt-0.5">
+                        Estimated payout: {suggestion.payout_date_display} • ~
+                        {formatCurrency(
+                          suggestion.payout_amount_per_share,
+                          suggestion.currency || data.currency
+                        )}
+                        /sh ({suggestion.payout_frequency})
+                      </div>
+                      <a
+                        href={getTrading212InstrumentUrl(suggestion.ticker)}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 mt-1.5 text-[11px] font-medium text-indigo-600 hover:text-indigo-700"
+                      >
+                        View on Trading 212
+                        <ExternalLink className="w-3 h-3" />
+                      </a>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : selectedMonth.missing_days_count > 0 ? (
+            <div className="p-6 bg-slate-50 rounded-xl border border-slate-200/60 text-center text-slate-500">
+              <p className="text-xs">
+                {selectedMonth.missing_days_count} day
+                {selectedMonth.missing_days_count === 1 ? "" : "s"} in{" "}
+                {selectedMonth.month_name} still has no dividend. Run{" "}
+                <strong>Discover new stocks</strong> to scan Trading 212 for new dividend
+                payers.
+              </p>
+            </div>
+          ) : null}
         </div>
       )}
     </div>

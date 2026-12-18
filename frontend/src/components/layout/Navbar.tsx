@@ -55,7 +55,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   DivYield
                 </span>
                 <span className="text-[10px] font-semibold tracking-wide px-1.5 py-0.5 bg-emerald-500/10 text-emerald-700 rounded-md font-sans">
-                  {health?.version ? `v${health.version}` : "v0.8.0-beta"}
+                  {health?.version ? `v${health.version}` : "v1.0.0"}
                 </span>
                 {updateInfo?.update_available && (
                   <a
@@ -98,7 +98,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 {healthLoading
                   ? "Checking API..."
                   : health?.status === "ok"
-                  ? `FastAPI + SQLite (${health.latencyMs ?? 12}ms)`
+                  ? `Axum + SQLite (${health.latencyMs ?? 12}ms)`
                   : "API Offline"}
               </span>
             </button>

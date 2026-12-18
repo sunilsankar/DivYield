@@ -456,7 +456,7 @@ export async function validateCandidateWithYahoo(
 
   try {
     const url = `https://query2.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(yahooTicker)}?interval=1mo&range=max&events=div`;
-    const chartData = await fetchWithRetry(url, 1, 300);
+    const chartData = await fetchWithRetry(url, 1);
     const result = chartData?.chart?.result?.[0];
     if (!result) return null;
 
@@ -636,8 +636,8 @@ export async function runFutureInvestmentSync(
     const batch = unvalidated.slice(0, maxBatch);
     const newlyValidated: ValidatedFutureInvestment[] = [];
 
-    // Process batch with bounded concurrency (2 workers)
-    const concurrency = 2;
+    // Process batch with bounded concurrency (5 workers)
+    const concurrency = 5;
     let processed = 0;
 
     for (let i = 0; i < batch.length; i += concurrency) {

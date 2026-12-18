@@ -406,6 +406,23 @@ export interface PlannerHoldingRecommendation {
   capital_needed: number;
 }
 
+export interface MissingDaySuggestion {
+  day: number;
+  date_str: string;
+  credited_date_display: string;
+  payout_date_display: string;
+  ticker: string;
+  name: string;
+  dividend_yield: number;
+  payout_frequency: string;
+  payout_amount_per_share: number;
+  current_price: number;
+  currency: string;
+  is_verified_t212: boolean;
+  instrument_type: string;
+  source: string;
+}
+
 export interface PlannerMonth {
   month: string;
   month_name: string;
@@ -415,6 +432,8 @@ export interface PlannerMonth {
   is_gap: boolean;
   gap_amount: number;
   recommendations: PlannerHoldingRecommendation[];
+  missing_days_count: number;
+  missing_day_suggestions: MissingDaySuggestion[];
 }
 
 export interface IncomePlannerResponse {
@@ -425,4 +444,116 @@ export interface IncomePlannerResponse {
   months: PlannerMonth[];
 }
 
+export interface FutureInvestmentCandidate {
+  ticker: string;
+  name: string;
+  instrument_type: string;
+  typical_days: number[];
+  frequency: string;
+  payout_months: number[];
+  dividend_yield: number;
+  annual_dividend: number;
+  current_price: number;
+  currency: string;
+  payout_amount_per_share: number;
+  last_validated: string;
+  last_dividend_date: string;
+}
 
+export interface FutureInvestmentCandidatesResponse {
+  candidates: FutureInvestmentCandidate[];
+  count: number;
+  last_synced: string | null;
+  is_syncing: boolean;
+}
+
+export interface FutureInvestmentDiscoveryStatus {
+  is_syncing: boolean;
+  processed: number;
+  total: number;
+  step_message: string | null;
+  last_result: { success: boolean; message: string; added?: number; total?: number } | null;
+  last_synced: string | null;
+  count: number;
+}
+
+
+
+export interface ReportHolding {
+  ticker: string;
+  name: string;
+  quantity: number;
+  price: number;
+  market_value: number;
+  sector: string;
+  currency: string;
+}
+
+export interface ReportDividend {
+  ticker: string;
+  payment_date: string;
+  amount: number;
+  currency: string;
+}
+
+export interface ReportTransaction {
+  date: string;
+  type: string;
+  ticker: string | null;
+  quantity: number;
+  price: number;
+  amount: number;
+  fees: number;
+  currency: string;
+  notes: string | null;
+}
+
+export interface ReportGroupBreakdown {
+  name: string;
+  value: number;
+  weight: number;
+  holdings: string[];
+}
+
+export interface ReportMonthlyDividend {
+  month: string;
+  received: number;
+}
+
+export interface ReportSummary {
+  value_at_period_end: number;
+  deposits: number;
+  withdrawals: number;
+  buys: number;
+  sells: number;
+  fees: number;
+  dividends_received: number;
+  interest_received: number;
+}
+
+export interface ReportDiversification {
+  by_sector: ReportGroupBreakdown[];
+  by_country: ReportGroupBreakdown[];
+  top_5_weight: number;
+  hhi: number;
+  holding_count: number;
+}
+
+export interface ReportData {
+  period: string;
+  period_label: string;
+  as_of: string;
+  coverage: string;
+  missing_history: string[];
+  summary: ReportSummary;
+  dividends: ReportDividend[];
+  transactions: ReportTransaction[];
+  holdings_at_end: ReportHolding[];
+  diversification: ReportDiversification;
+  monthly_dividends: ReportMonthlyDividend[];
+}
+
+export interface ReportPeriodsResponse {
+  years: string[];
+  months: string[];
+}
