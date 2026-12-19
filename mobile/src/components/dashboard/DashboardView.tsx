@@ -1,6 +1,17 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import React, { useMemo, useState } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Animated,
+  Easing,
+  GestureResponderEvent,
+  Modal,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+} from 'react-native';
 import { useTheme } from '../../context/ThemeContext';
 import { DividendEvent, Holding, PortfolioSummary } from '../../types';
 import { formatTicker, StockLogo } from '../common/StockLogo';
@@ -22,6 +33,23 @@ function getCurrencySymbol(code?: string): string {
   }
 }
 
+const SECTOR_COLORS = [
+  '#2563eb',
+  '#059669',
+  '#d97706',
+  '#7c3aed',
+  '#0891b2',
+  '#db2777',
+  '#4f46e5',
+  '#65a30d',
+  '#64748b',
+];
+
+const DONUT_SIZE = 188;
+const DONUT_HALF = DONUT_SIZE / 2;
+const DONUT_RING = 26;
+const DONUT_INNER = DONUT_SIZE - DONUT_RING * 2;
+
 export const DashboardView: React.FC<DashboardViewProps> = ({
   summary,
   holdings,
@@ -35,6 +63,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const currentYear = new Date().getFullYear();
   const [selectedYear, setSelectedYear] = useState(currentYear);
   const [yearPickerOpen, setYearPickerOpen] = useState(false);
+  const [selectedSector, setSelectedSector] = useState<string | null>(null);
 
   // Years that can be picked: the ones in the data plus the current year and
   // the forecast year.
@@ -125,6 +154,125 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     () => dividends.filter((div) => div.status === 'RECEIVED').slice(0, 6),
     [dividends]
   );
+
+  // Portfolio allocation grouped by sector (matching desktop AllocationChart).
+  const { sectorAllocation, holdingsTotalValue } = useMemo(() => {
+    const totals = new Map<string, number>();
+    let total = 0;
+
+    for (const h of holdings) {
+      const val = h.market_value || 0;
+      if (val <= 0) continue;
+      const sector = h.sector && h.sector.trim().length > 0 ? h.sector.trim() : 'Other';
+      totals.set(sector, (totals.get(sector) || 0) + val);
+      total += val;
+    }
+
+    const items = Array.from(totals.entries())
+      .sort((a, b) => b[1] - a[1])
+      .map(([sector, value], index) => ({
+        sector,
+        value,
+        percentage: total > 0 ? (value / total) * 100 : 0,
+        color: SECTOR_COLORS[index % SECTOR_COLORS.length],
+      }));
+
+    return { sectorAllocation: items, holdingsTotalValue: total };
+  }, [holdings]);
+
+  const activeAllocation = useMemo(
+    () => sectorAllocation.find((item) => item.sector === selectedSector) || null,
+    [sectorAllocation, selectedSector]
+  );
+
+  // Precompute circular slice angles & <=180deg sub-arcs for the donut ring.
+  const donutSlices = useMemo(() => {
+    let cursorDeg = 0;
+    return sectorAllocation.map((item) => {
+      const rawDeg = (item.percentage / 100) * 360;
+      const gapDeg = sectorAllocation.length > 1 ? Math.min(2.5, rawDeg * 0.25) : 0;
+      const visibleDeg = Math.max(1.2, rawDeg - gapDeg);
+      const startDeg = cursorDeg;
+      const endDeg = startDeg + rawDeg;
+      cursorDeg = endDeg;
+
+      const subArcs: Array<{ start: number; sweep: number }> = [];
+      if (visibleDeg > 180) {
+        subArcs.push({ start: startDeg, sweep: 180 });
+        subArcs.push({ start: startDeg + 179.5, sweep: visibleDeg - 179.5 });
+      } else {
+        subArcs.push({ start: startDeg, sweep: visibleDeg });
+      }
+
+      return { ...item, startDeg, endDeg, subArcs };
+    });
+  }, [sectorAllocation]);
+
+  const sweepAnim = useRef(new Animated.Value(0)).current;
+  const selectAnim = useRef(new Animated.Value(1)).current;
+  const [sweepDone, setSweepDone] = useState(false);
+
+  useEffect(() => {
+    if (donutSlices.length === 0) return;
+    setSweepDone(false);
+    sweepAnim.setValue(0);
+    const anim = Animated.timing(sweepAnim, {
+      toValue: 1,
+      duration: 900,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    });
+    anim.start(({ finished }) => {
+      if (finished) setSweepDone(true);
+    });
+    return () => anim.stop();
+  }, [donutSlices, sweepAnim]);
+
+  useEffect(() => {
+    if (selectedSector === null) return;
+    selectAnim.setValue(0);
+    const anim = Animated.timing(selectAnim, {
+      toValue: 1,
+      duration: 200,
+      easing: Easing.out(Easing.quad),
+      useNativeDriver: true,
+    });
+    anim.start();
+    return () => anim.stop();
+  }, [selectedSector, selectAnim]);
+
+  const rightMaskRotate = sweepAnim.interpolate({
+    inputRange: [0, 0.5, 1],
+    outputRange: ['0deg', '180deg', '180deg'],
+  });
+  const leftMaskRotate = sweepAnim.interpolate({
+    inputRange: [0, 0.5, 1],
+    outputRange: ['0deg', '0deg', '180deg'],
+  });
+  const dimmedOpacity = selectAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [1, 0.45],
+  });
+  const activeSliceScale = selectAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [1, 1.045],
+  });
+
+  const handleDonutPress = (e: GestureResponderEvent) => {
+    const { locationX, locationY } = e.nativeEvent;
+    const dx = locationX - DONUT_HALF;
+    const dy = locationY - DONUT_HALF;
+    const dist = Math.hypot(dx, dy);
+    if (dist < DONUT_INNER / 2 - 4 || dist > DONUT_HALF + 8) {
+      setSelectedSector(null);
+      return;
+    }
+    const angle = ((Math.atan2(dx, -dy) * 180) / Math.PI + 360) % 360;
+    const hit = donutSlices.find((s) => angle >= s.startDeg && angle < s.endDeg);
+    if (hit) {
+      setSelectedSector((prev) => (prev === hit.sector ? null : hit.sector));
+    }
+  };
 
   if (holdings.length === 0) {
     return (
@@ -368,6 +516,241 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             );
           })}
         </View>
+      </View>
+
+      {/* Portfolio Allocation */}
+      <View
+        style={[
+          styles.chartCard,
+          {
+            backgroundColor: theme.cardBg,
+            borderColor: theme.cardBorder,
+            borderWidth: isSketch ? 2 : 1,
+          },
+        ]}
+      >
+        <View style={styles.allocationHeaderRow}>
+          <View style={styles.allocationTitleRow}>
+            <Text style={[styles.cardTitle, { color: theme.textPrimary }]}>
+              Portfolio Allocation
+            </Text>
+            <MaterialCommunityIcons name="chart-donut" size={18} color={theme.accent} />
+          </View>
+          <View style={styles.allocationBadge}>
+            <Text style={styles.allocationBadgeText}>By Sector</Text>
+          </View>
+        </View>
+        <Text style={styles.allocationSubtitle}>
+          {sectorAllocation.length > 0
+            ? `Diversification breakdown across ${sectorAllocation.length} sector${
+                sectorAllocation.length === 1 ? '' : 's'
+              }`
+            : 'No sector breakdown available'}
+        </Text>
+
+        {sectorAllocation.length === 0 ? (
+          <View style={styles.allocationEmpty}>
+            <Text style={[styles.allocationEmptyTitle, { color: theme.textPrimary }]}>
+              No Sector Allocations Yet
+            </Text>
+            <Text style={styles.allocationEmptySub}>
+              Sync to enrich your portfolio with sector data
+            </Text>
+          </View>
+        ) : (
+          <>
+            <View style={styles.donutWrapper}>
+              <Pressable onPress={handleDonutPress} style={styles.donutTouchArea}>
+                <View style={styles.donutStage}>
+                  {donutSlices.map((slice) => {
+                    const isSelected = selectedSector === slice.sector;
+                    const isDimmed = selectedSector !== null && !isSelected;
+                    return (
+                      <Animated.View
+                        key={slice.sector}
+                        pointerEvents="none"
+                        style={[
+                          styles.donutLayer,
+                          isSelected && { transform: [{ scale: activeSliceScale }] },
+                          isDimmed && { opacity: dimmedOpacity },
+                        ]}
+                      >
+                        {slice.subArcs.map((arc, idx) => (
+                          <View
+                            key={idx}
+                            style={[
+                              styles.donutLayer,
+                              { transform: [{ rotate: `${arc.start}deg` }] },
+                            ]}
+                          >
+                            <View style={styles.rightHalfClip}>
+                              <View
+                                style={[
+                                  styles.arcRotator,
+                                  { transform: [{ rotate: `${arc.sweep}deg` }] },
+                                ]}
+                              >
+                                <View
+                                  style={[
+                                    styles.leftHalfFill,
+                                    { backgroundColor: slice.color },
+                                  ]}
+                                />
+                              </View>
+                            </View>
+                          </View>
+                        ))}
+                      </Animated.View>
+                    );
+                  })}
+
+                  {/* Clockwise sweep-in reveal mask matching desktop Recharts animation */}
+                  {!sweepDone && (
+                    <View pointerEvents="none" style={styles.donutLayer}>
+                      <View style={styles.rightHalfClip}>
+                        <Animated.View
+                          style={[
+                            styles.arcRotator,
+                            { transform: [{ rotate: rightMaskRotate }] },
+                          ]}
+                        >
+                          <View
+                            style={[
+                              styles.rightMaskFill,
+                              { backgroundColor: theme.cardBg },
+                            ]}
+                          />
+                        </Animated.View>
+                      </View>
+                      <View style={styles.leftHalfClip}>
+                        <Animated.View
+                          style={[
+                            styles.leftArcRotator,
+                            { transform: [{ rotate: leftMaskRotate }] },
+                          ]}
+                        >
+                          <View
+                            style={[
+                              styles.leftHalfFill,
+                              { backgroundColor: theme.cardBg },
+                            ]}
+                          />
+                        </Animated.View>
+                      </View>
+                    </View>
+                  )}
+
+                  {/* Center label cutout */}
+                  <View
+                    pointerEvents="none"
+                    style={[
+                      styles.donutCenter,
+                      { backgroundColor: theme.cardBg },
+                    ]}
+                  >
+                    <Text style={styles.allocationSummaryLabel} numberOfLines={1}>
+                      {activeAllocation ? activeAllocation.sector : 'Holdings Value'}
+                    </Text>
+                    <Text
+                      style={[
+                        styles.donutCenterValue,
+                        { color: theme.textPrimary },
+                      ]}
+                      numberOfLines={1}
+                    >
+                      {activeAllocation
+                        ? `${activeAllocation.percentage.toFixed(1)}%`
+                        : `${currSym}${holdingsTotalValue.toLocaleString('en-US', {
+                            minimumFractionDigits: 2,
+                            maximumFractionDigits: 2,
+                          })}`}
+                    </Text>
+                    {activeAllocation && (
+                      <Text style={styles.allocationSummarySub}>
+                        {currSym}
+                        {activeAllocation.value.toLocaleString('en-US', {
+                          minimumFractionDigits: 2,
+                          maximumFractionDigits: 2,
+                        })}
+                      </Text>
+                    )}
+                  </View>
+                </View>
+              </Pressable>
+
+              {activeAllocation && (
+                <Animated.View
+                  pointerEvents="none"
+                  style={[
+                    styles.donutTooltip,
+                    {
+                      opacity: selectAnim,
+                      transform: [
+                        {
+                          translateY: selectAnim.interpolate({
+                            inputRange: [0, 1],
+                            outputRange: [4, 0],
+                          }),
+                        },
+                      ],
+                    },
+                  ]}
+                >
+                  <Text style={styles.donutTooltipTitle}>{activeAllocation.sector}</Text>
+                  <Text style={styles.donutTooltipValue}>
+                    {currSym}
+                    {activeAllocation.value.toLocaleString('en-US', {
+                      minimumFractionDigits: 2,
+                      maximumFractionDigits: 2,
+                    })}
+                  </Text>
+                  <Text style={styles.donutTooltipPct}>
+                    {activeAllocation.percentage.toFixed(1)}% of total
+                  </Text>
+                </Animated.View>
+              )}
+            </View>
+
+            <View style={styles.allocationGrid}>
+              {sectorAllocation.slice(0, 8).map((item) => {
+                const isActive = selectedSector === item.sector;
+                return (
+                  <TouchableOpacity
+                    key={item.sector}
+                    activeOpacity={0.75}
+                    onPress={() =>
+                      setSelectedSector((prev) =>
+                        prev === item.sector ? null : item.sector
+                      )
+                    }
+                    style={[
+                      styles.allocationLegendItem,
+                      isActive && styles.allocationLegendItemActive,
+                    ]}
+                  >
+                    <View style={styles.allocationLegendLeft}>
+                      <View
+                        style={[
+                          styles.legendDot,
+                          { backgroundColor: item.color },
+                        ]}
+                      />
+                      <Text
+                        style={[styles.allocationLegendName, { color: theme.textPrimary }]}
+                        numberOfLines={1}
+                      >
+                        {item.sector}
+                      </Text>
+                    </View>
+                    <Text style={[styles.allocationLegendPct, { color: theme.textPrimary }]}>
+                      {item.percentage.toFixed(0)}%
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          </>
+        )}
       </View>
 
       {/* Recent Dividends */}
@@ -673,6 +1056,208 @@ const styles = StyleSheet.create({
     color: '#94a3b8',
     marginTop: 6,
     fontWeight: '600',
+  },
+  allocationHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 4,
+  },
+  allocationTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  allocationBadge: {
+    backgroundColor: '#f1f5f9',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+  },
+  allocationBadgeText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#475569',
+  },
+  allocationSubtitle: {
+    fontSize: 12,
+    color: '#64748b',
+    marginBottom: 14,
+  },
+  allocationEmpty: {
+    padding: 20,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    borderColor: '#cbd5e1',
+    alignItems: 'center',
+  },
+  allocationEmptyTitle: {
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  allocationEmptySub: {
+    fontSize: 12,
+    color: '#64748b',
+    marginTop: 4,
+    textAlign: 'center',
+  },
+  allocationSummaryLabel: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: '#94a3b8',
+    textTransform: 'uppercase',
+    letterSpacing: 0.6,
+    maxWidth: DONUT_INNER - 20,
+    textAlign: 'center',
+  },
+  allocationSummarySub: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#059669',
+    marginTop: 2,
+  },
+  donutWrapper: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginVertical: 8,
+    position: 'relative',
+  },
+  donutTouchArea: {
+    margin: 6,
+  },
+  donutStage: {
+    width: DONUT_SIZE,
+    height: DONUT_SIZE,
+    alignItems: 'center',
+    justifyContent: 'center',
+    position: 'relative',
+  },
+  donutLayer: {
+    position: 'absolute',
+    width: DONUT_SIZE,
+    height: DONUT_SIZE,
+  },
+  rightHalfClip: {
+    position: 'absolute',
+    left: DONUT_HALF,
+    width: DONUT_HALF,
+    height: DONUT_SIZE,
+    overflow: 'hidden',
+  },
+  leftHalfClip: {
+    position: 'absolute',
+    left: 0,
+    width: DONUT_HALF,
+    height: DONUT_SIZE,
+    overflow: 'hidden',
+  },
+  arcRotator: {
+    position: 'absolute',
+    left: -DONUT_HALF,
+    width: DONUT_SIZE,
+    height: DONUT_SIZE,
+    borderRadius: DONUT_HALF,
+    overflow: 'hidden',
+  },
+  leftArcRotator: {
+    position: 'absolute',
+    left: 0,
+    width: DONUT_SIZE,
+    height: DONUT_SIZE,
+    borderRadius: DONUT_HALF,
+    overflow: 'hidden',
+  },
+  leftHalfFill: {
+    width: DONUT_HALF,
+    height: DONUT_SIZE,
+  },
+  rightMaskFill: {
+    position: 'absolute',
+    left: DONUT_HALF,
+    width: DONUT_HALF,
+    height: DONUT_SIZE,
+  },
+  donutCenter: {
+    width: DONUT_INNER,
+    height: DONUT_INNER,
+    borderRadius: DONUT_INNER / 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 8,
+  },
+  donutCenterValue: {
+    fontSize: 18,
+    fontWeight: '800',
+    marginTop: 2,
+  },
+  donutTooltip: {
+    position: 'absolute',
+    top: -4,
+    backgroundColor: 'rgba(15, 23, 42, 0.96)',
+    borderWidth: 1,
+    borderColor: '#334155',
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    alignItems: 'center',
+    elevation: 6,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.2,
+    shadowRadius: 6,
+  },
+  donutTooltipTitle: {
+    color: '#ffffff',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  donutTooltipValue: {
+    color: '#34d399',
+    fontSize: 13,
+    fontWeight: '800',
+    marginTop: 2,
+  },
+  donutTooltipPct: {
+    color: '#94a3b8',
+    fontSize: 10,
+    marginTop: 1,
+  },
+  allocationGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: '#f1f5f9',
+  },
+  allocationLegendItem: {
+    width: '48.5%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 8,
+    paddingVertical: 6,
+    borderRadius: 10,
+  },
+  allocationLegendItemActive: {
+    backgroundColor: '#f1f5f9',
+  },
+  allocationLegendLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    flex: 1,
+    marginRight: 4,
+  },
+  allocationLegendName: {
+    fontSize: 12,
+    fontWeight: '600',
+    flexShrink: 1,
+  },
+  allocationLegendPct: {
+    fontSize: 12,
+    fontWeight: '800',
   },
   recentCard: {
     borderRadius: 16,

@@ -1,6 +1,6 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import React from 'react';
-import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../../context/ThemeContext';
 import { TabKey } from '../../types';
@@ -57,6 +57,12 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({ currentTab, onTabCha
       iconActive: 'chart-pie',
     },
     {
+      key: 'reports',
+      label: 'Reports',
+      icon: 'file-chart-outline',
+      iconActive: 'file-chart',
+    },
+    {
       key: 'settings',
       label: 'Settings',
       icon: 'cog-outline',
@@ -76,53 +82,56 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({ currentTab, onTabCha
         },
       ]}
     >
-      {tabs.map(tab => {
-        const isActive = currentTab === tab.key;
-        return (
-          <TouchableOpacity
-            key={tab.key}
-            style={styles.tabItem}
-            onPress={() => onTabChange(tab.key)}
-            activeOpacity={0.7}
-          >
-            <View
-              style={[
-                styles.iconPill,
-                isActive && {
-                  backgroundColor: isSketch ? '#fef3c7' : '#dbeafe',
-                  borderWidth: isSketch ? 1 : 0,
-                  borderColor: '#18181b',
-                },
-              ]}
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.scrollContent}
+      >
+        {tabs.map(tab => {
+          const isActive = currentTab === tab.key;
+          return (
+            <TouchableOpacity
+              key={tab.key}
+              style={styles.tabItem}
+              onPress={() => onTabChange(tab.key)}
+              activeOpacity={0.7}
             >
-              <MaterialCommunityIcons
-                name={isActive ? tab.iconActive : tab.icon}
-                size={22}
-                color={isActive ? theme.accent : theme.textSecondary}
-              />
-            </View>
-            <Text
-              style={[
-                styles.label,
-                { color: isActive ? theme.accent : theme.textSecondary },
-                isActive && styles.labelActive,
-              ]}
-              numberOfLines={1}
-            >
-              {tab.label}
-            </Text>
-          </TouchableOpacity>
-        );
-      })}
+              <View
+                style={[
+                  styles.iconPill,
+                  isActive && {
+                    backgroundColor: isSketch ? '#fef3c7' : '#dbeafe',
+                    borderWidth: isSketch ? 1 : 0,
+                    borderColor: '#18181b',
+                  },
+                ]}
+              >
+                <MaterialCommunityIcons
+                  name={isActive ? tab.iconActive : tab.icon}
+                  size={22}
+                  color={isActive ? theme.accent : theme.textSecondary}
+                />
+              </View>
+              <Text
+                style={[
+                  styles.label,
+                  { color: isActive ? theme.accent : theme.textSecondary },
+                  isActive && styles.labelActive,
+                ]}
+                numberOfLines={1}
+              >
+                {tab.label}
+              </Text>
+            </TouchableOpacity>
+          );
+        })}
+      </ScrollView>
     </View>
   );
 };
 
 const styles = StyleSheet.create({
   container: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-around',
     paddingTop: 8,
     elevation: 8,
     shadowColor: '#000',
@@ -130,8 +139,16 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.05,
     shadowRadius: 8,
   },
+  scrollContent: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 6,
+    flexGrow: 1,
+    justifyContent: 'space-around',
+  },
   tabItem: {
-    flex: 1,
+    minWidth: 64,
+    paddingHorizontal: 6,
     alignItems: 'center',
     justifyContent: 'center',
     paddingVertical: 2,

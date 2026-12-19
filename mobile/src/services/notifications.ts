@@ -65,32 +65,32 @@ export async function scheduleUpcomingDividends(): Promise<number> {
   await Notifications.cancelAllScheduledNotificationsAsync();
 
   const upcoming = await getUpcomingForecastDividends(30);
-  let scheduledCount = 0;
+  const jobs = upcoming
+    .map((div) => {
+      const [year, month, day] = div.payment_date.split('-').map(Number);
+      if (!year || !month || !day) return null;
 
-  for (const div of upcoming) {
-    const [year, month, day] = div.payment_date.split('-').map(Number);
-    if (!year || !month || !day) continue;
+      const triggerDate = new Date(year, month - 1, day, 9, 0, 0);
+      if (triggerDate.getTime() <= Date.now()) return null;
 
-    const triggerDate = new Date(year, month - 1, day, 9, 0, 0);
-    if (triggerDate.getTime() <= Date.now()) continue;
+      const sym = div.currency === 'EUR' ? '€' : div.currency === 'USD' ? '$' : '£';
+      const amountStr = `${sym}${div.amount.toFixed(2)}`;
 
-    const sym = div.currency === 'EUR' ? '€' : div.currency === 'USD' ? '$' : '£';
-    const amountStr = `${sym}${div.amount.toFixed(2)}`;
+      return Notifications.scheduleNotificationAsync({
+        content: {
+          title: `Dividend Expected: ${div.ticker}`,
+          body: `Upcoming payout of ${amountStr} for ${div.ticker} is due today`,
+          data: { ticker: div.ticker, date: div.payment_date },
+        },
+        trigger: {
+          type: Notifications.SchedulableTriggerInputTypes.DATE,
+          date: triggerDate,
+          channelId: 'dividends',
+        },
+      });
+    })
+    .filter((p): p is Promise<string> => p !== null);
 
-    await Notifications.scheduleNotificationAsync({
-      content: {
-        title: `Dividend Expected: ${div.ticker}`,
-        body: `Upcoming payout of ${amountStr} for ${div.ticker} is due today`,
-        data: { ticker: div.ticker, date: div.payment_date },
-      },
-      trigger: {
-        type: Notifications.SchedulableTriggerInputTypes.DATE,
-        date: triggerDate,
-        channelId: 'dividends',
-      },
-    });
-    scheduledCount++;
-  }
-
-  return scheduledCount;
+  await Promise.all(jobs);
+  return jobs.length;
 }
