@@ -227,7 +227,10 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
 
     const holdingsValue = holdings.reduce((acc, h) => acc + (h.market_value || 0), 0);
     return {
-      valueAtEnd: holdingsValue > 0 ? holdingsValue : summary.total_value,
+      valueAtEnd:
+        summary.total_value > 0
+          ? summary.total_value
+          : holdingsValue + (summary.free_cash || 0),
       dividendsReceived,
       interestReceived,
       deposits,

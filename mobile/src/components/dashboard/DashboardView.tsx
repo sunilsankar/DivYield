@@ -155,30 +155,35 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     [dividends]
   );
 
-  // Portfolio allocation grouped by sector (matching desktop AllocationChart).
-  const { sectorAllocation, holdingsTotalValue } = useMemo(() => {
+  // Portfolio allocation grouped by sector using totalPortfolioValue as the
+  // denominator so percentages and center value match Total Portfolio Value.
+  const { sectorAllocation, holdingsSum, totalPortfolioValue } = useMemo(() => {
     const totals = new Map<string, number>();
-    let total = 0;
+    let sum = 0;
 
     for (const h of holdings) {
       const val = h.market_value || 0;
-      if (val <= 0) continue;
+      if (!Number.isFinite(val) || val <= 0) continue;
       const sector = h.sector && h.sector.trim().length > 0 ? h.sector.trim() : 'Other';
       totals.set(sector, (totals.get(sector) || 0) + val);
-      total += val;
+      sum += val;
     }
+
+    const totalVal =
+      summary.total_value > 0 ? summary.total_value : sum + (summary.free_cash || 0);
 
     const items = Array.from(totals.entries())
       .sort((a, b) => b[1] - a[1])
       .map(([sector, value], index) => ({
         sector,
         value,
-        percentage: total > 0 ? (value / total) * 100 : 0,
+        percentage: totalVal > 0 ? (value / totalVal) * 100 : 0,
+        ringShare: sum > 0 ? (value / sum) * 100 : 0,
         color: SECTOR_COLORS[index % SECTOR_COLORS.length],
       }));
 
-    return { sectorAllocation: items, holdingsTotalValue: total };
-  }, [holdings]);
+    return { sectorAllocation: items, holdingsSum: sum, totalPortfolioValue: totalVal };
+  }, [holdings, summary.total_value, summary.free_cash]);
 
   const activeAllocation = useMemo(
     () => sectorAllocation.find((item) => item.sector === selectedSector) || null,
@@ -189,7 +194,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const donutSlices = useMemo(() => {
     let cursorDeg = 0;
     return sectorAllocation.map((item) => {
-      const rawDeg = (item.percentage / 100) * 360;
+      const rawDeg = (item.ringShare / 100) * 360;
       const gapDeg = sectorAllocation.length > 1 ? Math.min(2.5, rawDeg * 0.25) : 0;
       const visibleDeg = Math.max(1.2, rawDeg - gapDeg);
       const startDeg = cursorDeg;
@@ -206,7 +211,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
       return { ...item, startDeg, endDeg, subArcs };
     });
-  }, [sectorAllocation]);
+  }, [sectorAllocation, holdingsSum]);
 
   const sweepAnim = useRef(new Animated.Value(0)).current;
   const selectAnim = useRef(new Animated.Value(1)).current;
@@ -649,7 +654,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     ]}
                   >
                     <Text style={styles.allocationSummaryLabel} numberOfLines={1}>
-                      {activeAllocation ? activeAllocation.sector : 'Holdings Value'}
+                      {activeAllocation ? activeAllocation.sector : 'Portfolio Value'}
                     </Text>
                     <Text
                       style={[
@@ -660,7 +665,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     >
                       {activeAllocation
                         ? `${activeAllocation.percentage.toFixed(1)}%`
-                        : `${currSym}${holdingsTotalValue.toLocaleString('en-US', {
+                        : `${currSym}${totalPortfolioValue.toLocaleString('en-US', {
                             minimumFractionDigits: 2,
                             maximumFractionDigits: 2,
                           })}`}
