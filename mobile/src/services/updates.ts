@@ -1,7 +1,8 @@
 import { Alert, Linking } from 'react-native';
+import appConfig from '../../app.json';
 import { getSetting, setSetting } from './database';
 
-export const APP_VERSION = '0.9.0-alpha6';
+export const APP_VERSION = appConfig.expo.version;
 const GITHUB_TAGS_URL = 'https://api.github.com/repos/sunilsankar/DivYield/tags?per_page=5';
 const GITHUB_RELEASES_URL = 'https://api.github.com/repos/sunilsankar/DivYield/releases?per_page=5';
 const CHECK_INTERVAL_MS = 4 * 60 * 60 * 1000; // 4 hours throttle
