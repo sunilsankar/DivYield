@@ -6,6 +6,8 @@ export interface HealthStatus {
   timestamp: string;
   latencyMs?: number;
   log_path?: string;
+  diagnostics_enabled?: boolean;
+  log_exists?: boolean;
 }
 
 export interface UpdateCheckResult {
@@ -163,6 +165,9 @@ export interface Preferences {
   account_currency: string;
   account_currency_source: "trading212" | "preference" | "default" | string;
   supported_base_currencies: string[];
+  diagnostics_enabled?: boolean;
+  log_path?: string;
+  log_exists?: boolean;
 }
 
 export interface ConnectionsResponse {

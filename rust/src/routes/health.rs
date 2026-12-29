@@ -37,16 +37,24 @@ pub struct HealthResponse {
     pub database: String,
     pub timestamp: String,
     pub log_path: String,
+    pub diagnostics_enabled: bool,
+    pub log_exists: bool,
 }
 
 pub async fn health(State(state): State<AppState>) -> Json<HealthResponse> {
-    let database = match state.db.get() {
-        Ok(conn) => match conn.query_row("SELECT 1", [], |_| Ok(())) {
-            Ok(_) => "ok".to_string(),
-            Err(err) => format!("error: {err}"),
-        },
-        Err(err) => format!("error: {err}"),
+    let (database, diagnostics_enabled) = match state.db.get() {
+        Ok(conn) => {
+            let db_status = match conn.query_row("SELECT 1", [], |_| Ok(())) {
+                Ok(_) => "ok".to_string(),
+                Err(err) => format!("error: {err}"),
+            };
+            let diag = crate::db::setting_opt(&conn, "diagnostics_enabled").as_deref() == Some("true");
+            (db_status, diag)
+        }
+        Err(err) => (format!("error: {err}"), false),
     };
+    let log_path = config::log_path();
+    let log_exists = log_path.is_file();
 
     Json(HealthResponse {
         status: if database == "ok" { "ok" } else { "degraded" }.to_string(),
@@ -55,7 +63,9 @@ pub async fn health(State(state): State<AppState>) -> Json<HealthResponse> {
         database,
         // "+00:00" offset (not "Z") to match the Python backend's isoformat output.
         timestamp: Utc::now().to_rfc3339_opts(SecondsFormat::Micros, false),
-        log_path: config::log_path().to_string_lossy().to_string(),
+        log_path: log_path.to_string_lossy().to_string(),
+        diagnostics_enabled,
+        log_exists,
     })
 }
 

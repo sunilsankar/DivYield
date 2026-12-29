@@ -101,13 +101,18 @@ impl YahooClient {
             .header("Accept", "application/json")
             .send()
             .await
-            .map_err(|e| format!("network error: {e}"))?;
+            .map_err(|e| {
+                crate::log_error!("Yahoo Finance GET {url} network error: {e}");
+                format!("network error: {e}")
+            })?;
         let status = resp.status();
         if status.as_u16() == 429 {
+            crate::log_info!("Yahoo Finance GET {url} HTTP 429");
             self.note_429().await;
             return Err("rate limited (HTTP 429)".to_string());
         }
         if !status.is_success() {
+            crate::log_error!("Yahoo Finance GET {url} HTTP {}", status.as_u16());
             return Err(format!("HTTP {}", status.as_u16()));
         }
         self.note_ok().await;
