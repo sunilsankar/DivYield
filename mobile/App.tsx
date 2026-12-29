@@ -12,6 +12,7 @@ import { DashboardView } from './src/components/dashboard/DashboardView';
 import { HistoryView } from './src/components/history/HistoryView';
 import { HoldingsView } from './src/components/holdings/HoldingsView';
 import { PlannerView } from './src/components/planner/PlannerView';
+import { ReportsView } from './src/components/reports/ReportsView';
 import { SettingsView } from './src/components/settings/SettingsView';
 import { ThemeProvider, useTheme } from './src/context/ThemeContext';
 import {
@@ -94,12 +95,18 @@ function MainApp() {
 
   const loadData = async () => {
     try {
+      // Serialize SQLite reads cleanly so expo-sqlite never hits lock contention on Android.
       const s = await getPortfolioSummary();
       const h = await getHoldings();
-      const cp = await getClosedPositions();
       const d = await getDividends();
       const tx = await getTransactions(2000);
       const ls = await getSetting('last_synced', '');
+      let cp: ClosedPosition[] = [];
+      try {
+        cp = await getClosedPositions();
+      } catch (cpErr) {
+        console.warn('Closed positions query warning:', cpErr);
+      }
 
       setSummary(s);
       setHoldings(h);
@@ -211,6 +218,15 @@ function MainApp() {
             summary={summary}
             holdings={holdings}
             dividends={dividends}
+          />
+        )}
+
+        {currentTab === 'reports' && (
+          <ReportsView
+            summary={summary}
+            holdings={holdings}
+            dividends={dividends}
+            transactions={transactions}
           />
         )}
 

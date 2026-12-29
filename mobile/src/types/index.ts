@@ -140,4 +140,4 @@ export interface IncomePlannerData {
   months: PlannerMonth[];
 }
 
-export type TabKey = 'dashboard' | 'holdings' | 'calendar' | 'planner' | 'history' | 'analytics' | 'settings';
+export type TabKey = 'dashboard' | 'holdings' | 'calendar' | 'planner' | 'history' | 'analytics' | 'reports' | 'settings';

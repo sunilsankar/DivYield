@@ -25,6 +25,8 @@ async fn health_reports_ok_against_sqlite() {
     assert_eq!(json["status"], "ok");
     assert_eq!(json["app"], "DivYield");
     assert_eq!(json["database"], "ok");
+    assert_eq!(json["diagnostics_enabled"], false);
+    assert!(json.get("log_exists").is_some());
     assert!(json["timestamp"].as_str().unwrap().ends_with("+00:00"));
 }
 

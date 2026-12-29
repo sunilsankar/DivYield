@@ -30,8 +30,14 @@ pub struct AppState {
 }
 
 pub fn build_state(db_path: &Path) -> Result<AppState, Box<dyn std::error::Error>> {
+    let pool = db::pool(db_path)?;
+    if let Ok(conn) = pool.get() {
+        let diag_enabled =
+            db::setting_opt(&conn, "diagnostics_enabled").as_deref() == Some("true");
+        let _ = logger::set_enabled(diag_enabled);
+    }
     Ok(AppState {
-        db: db::pool(db_path)?,
+        db: pool,
         sync_state: Arc::new(services::combined_sync::SyncState::new()),
         discovery_state: Arc::new(services::future_investments::DiscoveryState::new()),
     })

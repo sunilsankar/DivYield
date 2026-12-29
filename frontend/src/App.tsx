@@ -175,6 +175,10 @@ export function App() {
   const [isResetting, setIsResetting] = useState<boolean>(false);
   const [resetModalOpen, setResetModalOpen] = useState<boolean>(false);
   const [resetWipeCredentials, setResetWipeCredentials] = useState<boolean>(true);
+  const [diagnosticsEnabled, setDiagnosticsEnabled] = useState<boolean>(false);
+  const [diagnosticsLoading, setDiagnosticsLoading] = useState<boolean>(false);
+  const [diagnosticsLogPath, setDiagnosticsLogPath] = useState<string>("");
+  const [diagnosticsLogExists, setDiagnosticsLogExists] = useState<boolean>(false);
   const [copiedLogPath, setCopiedLogPath] = useState<boolean>(false);
   const [isLocked, setIsLocked] = useState<boolean>(false);
   const [hasPassword, setHasPassword] = useState<boolean>(false);
@@ -350,6 +354,11 @@ export function App() {
       .then((p) => {
         if (p?.base_currency) setBaseCurrency(p.base_currency);
         if (p?.account_currency_source) setAccountCurrencySource(p.account_currency_source);
+        if (typeof p?.diagnostics_enabled === "boolean") {
+          setDiagnosticsEnabled(p.diagnostics_enabled);
+        }
+        if (p?.log_path) setDiagnosticsLogPath(p.log_path);
+        if (typeof p?.log_exists === "boolean") setDiagnosticsLogExists(p.log_exists);
       })
       .catch(() => {});
     const interval = setInterval(() => {
@@ -391,6 +400,29 @@ export function App() {
       setBaseCurrency(previous);
       const msg = err instanceof Error ? err.message : "Failed to update base currency";
       setNotification(`Error: ${msg}`);
+    }
+  };
+
+  const handleToggleDiagnostics = async () => {
+    if (diagnosticsLoading) return;
+    const next = !diagnosticsEnabled;
+    setDiagnosticsLoading(true);
+    try {
+      const p = await updatePreferences({ diagnostics_enabled: next });
+      setDiagnosticsEnabled(Boolean(p.diagnostics_enabled));
+      if (p.log_path) setDiagnosticsLogPath(p.log_path);
+      if (typeof p.log_exists === "boolean") setDiagnosticsLogExists(p.log_exists);
+      checkHealth();
+      setNotification(
+        p.diagnostics_enabled
+          ? `Diagnostic logging enabled. Log path created: ${p.log_path || health?.log_path || "divyield.log"}`
+          : "Diagnostic logging disabled."
+      );
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Failed to update diagnostic logging setting";
+      setNotification(`Error: ${msg}`);
+    } finally {
+      setDiagnosticsLoading(false);
     }
   };
 
@@ -1088,46 +1120,81 @@ export function App() {
               </div>
 
               {/* Application Logs & Network Diagnostics */}
-              <div className="p-4 bg-slate-50 border border-slate-200/80 rounded-xl text-xs space-y-2">
-                <div className="flex items-center justify-between">
+              <div className="p-4 bg-slate-50 border border-slate-200/80 rounded-xl text-xs space-y-2.5">
+                <div className="flex items-center justify-between gap-3">
                   <div className="flex items-center gap-2">
                     <FileText className="w-4 h-4 text-indigo-600" />
                     <span className="font-bold text-slate-900 text-xs">Application Logs & Network Diagnostics</span>
                   </div>
-                  <span className="text-[11px] font-medium text-slate-500">Rotating log file</span>
-                </div>
-                <p className="text-slate-600 text-[11px] leading-relaxed">
-                  DivYield logs all outbound Trading 212 API connections, response codes, and network/firewall events to help diagnose connection problems.
-                </p>
-                <div className="flex items-center gap-2 pt-1">
-                  <div className="flex-1 bg-white border border-slate-200/80 rounded-lg px-3 py-2 font-mono text-[11px] text-slate-700 truncate select-all">
-                    {health?.log_path || "divyield.log"}
-                  </div>
                   <button
                     type="button"
-                    onClick={() => {
-                      if (health?.log_path) {
-                        navigator.clipboard.writeText(health.log_path);
-                        setCopiedLogPath(true);
-                        setTimeout(() => setCopiedLogPath(false), 2000);
-                      }
-                    }}
-                    className="px-3 py-2 bg-white hover:bg-slate-100 border border-slate-200/80 text-slate-700 rounded-lg font-medium text-xs flex items-center gap-1.5 transition-colors shrink-0"
-                    title="Copy Log File Path"
+                    role="switch"
+                    aria-checked={diagnosticsEnabled}
+                    aria-label="Toggle Application Logs & Network Diagnostics"
+                    disabled={diagnosticsLoading}
+                    onClick={handleToggleDiagnostics}
+                    className={`flex items-center gap-2 px-2.5 py-1 rounded-full text-[11px] font-semibold transition-all duration-150 cursor-pointer disabled:opacity-60 ${
+                      diagnosticsEnabled
+                        ? "bg-indigo-600 text-white"
+                        : "bg-slate-200 hover:bg-slate-300 text-slate-700"
+                    }`}
                   >
-                    {copiedLogPath ? (
-                      <>
-                        <Check className="w-3.5 h-3.5 text-emerald-600" />
-                        <span className="text-emerald-700 font-semibold">Copied!</span>
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="w-3.5 h-3.5 text-slate-500" />
-                        <span>Copy Path</span>
-                      </>
-                    )}
+                    <span
+                      className={`relative inline-flex h-4 w-7 items-center rounded-full transition-colors ${
+                        diagnosticsEnabled ? "bg-white/30" : "bg-slate-400"
+                      }`}
+                    >
+                      <span
+                        className={`inline-block h-3 w-3 transform rounded-full bg-white transition-transform ${
+                          diagnosticsEnabled ? "translate-x-3.5" : "translate-x-0.5"
+                        }`}
+                      />
+                    </span>
+                    <span>{diagnosticsEnabled ? "Enabled" : "Disabled"}</span>
                   </button>
                 </div>
+                <p className="text-slate-600 text-[11px] leading-relaxed">
+                  {diagnosticsEnabled
+                    ? "DivYield logs all outbound Trading 212 and Yahoo Finance API connections, response codes, and network/firewall events to help diagnose connection problems."
+                    : "Diagnostic file logging is off. Enable the toggle switch to create the rotating log file and record network events."}
+                </p>
+                {diagnosticsEnabled && (
+                  <div className="flex items-center gap-2 pt-1">
+                    <div className="flex-1 bg-white border border-slate-200/80 rounded-lg px-3 py-2 font-mono text-[11px] text-slate-700 truncate select-all">
+                      {diagnosticsLogPath || health?.log_path || "divyield.log"}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const logPath = diagnosticsLogPath || health?.log_path;
+                        if (logPath) {
+                          navigator.clipboard.writeText(logPath);
+                          setCopiedLogPath(true);
+                          setTimeout(() => setCopiedLogPath(false), 2000);
+                        }
+                      }}
+                      className="px-3 py-2 bg-white hover:bg-slate-100 border border-slate-200/80 text-slate-700 rounded-lg font-medium text-xs flex items-center gap-1.5 transition-colors shrink-0 cursor-pointer"
+                      title="Copy Log File Path"
+                    >
+                      {copiedLogPath ? (
+                        <>
+                          <Check className="w-3.5 h-3.5 text-emerald-600" />
+                          <span className="text-emerald-700 font-semibold">Copied!</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="w-3.5 h-3.5 text-slate-500" />
+                          <span>Copy Path</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                )}
+                {diagnosticsEnabled && (diagnosticsLogExists || health?.log_exists) && (
+                  <p className="text-[11px] text-emerald-700 font-medium">
+                    Log file ready at path above.
+                  </p>
+                )}
               </div>
 
               {/* Danger Zone: Reset Database & API Key */}

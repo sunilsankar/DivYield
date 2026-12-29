@@ -70,16 +70,19 @@ export function mapT212ToYahoo(ticker: string): string {
 const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
 // Global pacer: keeps at least REQUEST_GAP_MS between two request starts
-// (~6 calls/sec), the same interval the desktop core uses for Yahoo
-// (rust/src/yahoo.rs).
-// ponytail: one pacing chain per provider; raise the gap if Yahoo answers 429.
+// (~6 calls/sec) and shares 429 backoff across workers, matching rust/src/yahoo.rs.
 const REQUEST_GAP_MS = 167;
 let lastStart = 0;
+let backoffUntil = 0;
 let chain: Promise<void> = Promise.resolve();
+
+function noteBackoff(waitMs: number): void {
+  backoffUntil = Math.max(backoffUntil, Date.now() + waitMs);
+}
 
 function paceRequest(): Promise<void> {
   chain = chain.then(async () => {
-    const wait = lastStart + REQUEST_GAP_MS - Date.now();
+    const wait = Math.max(lastStart + REQUEST_GAP_MS, backoffUntil) - Date.now();
     if (wait > 0) {
       await new Promise((resolve) => setTimeout(resolve, wait));
     }
@@ -89,19 +92,19 @@ function paceRequest(): Promise<void> {
 }
 
 export async function fetchWithRetry(url: string, retries = 2): Promise<any> {
-  await paceRequest();
   for (let i = 0; i <= retries; i++) {
     try {
+      await paceRequest();
       const res = await fetch(url, {
         headers: {
-          'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15',
+          'User-Agent': 'DivYield-Mobile/1.0.0',
           Accept: 'application/json',
         },
       });
 
       if (res.status === 429) {
         if (i < retries) {
-          await delay(1200 * (i + 1));
+          noteBackoff(1200 * (i + 1));
           continue;
         }
       }
@@ -217,18 +220,26 @@ export function projectFutureDividends(
 export async function enrichInstrument(
   t212Ticker: string,
   companyName?: string | null,
-  shares: number = 0
+  shares: number = 0,
+  cachedProfile?: { sector?: string | null; industry?: string | null }
 ): Promise<YahooEnrichmentResult | null> {
   const yahooTicker = mapT212ToYahoo(t212Ticker);
   if (!yahooTicker) return null;
 
   try {
+    const hasCachedProfile = Boolean(cachedProfile?.sector && cachedProfile?.industry);
+    const chartPromise = fetchWithRetry(
+      `https://query2.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(yahooTicker)}?interval=1mo&range=5y&events=div`,
+      2
+    );
     const [secInd, chartData] = await Promise.all([
-      fetchSectorIndustry(yahooTicker),
-      fetchWithRetry(
-        `https://query2.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(yahooTicker)}?interval=1mo&range=max&events=div`,
-        2
-      ),
+      hasCachedProfile
+        ? Promise.resolve({
+            sector: cachedProfile?.sector || undefined,
+            industry: cachedProfile?.industry || undefined,
+          })
+        : fetchSectorIndustry(yahooTicker),
+      chartPromise,
     ]);
 
     const result = chartData?.chart?.result?.[0];

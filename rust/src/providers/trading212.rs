@@ -164,6 +164,7 @@ impl Trading212Client {
             let resp = match resp {
                 Ok(r) => r,
                 Err(e) => {
+                    crate::log_error!("Trading 212 GET {path} network error: {e}");
                     retries += 1;
                     if retries > self.max_retries {
                         return Err(format!("network error: {e}"));
@@ -176,6 +177,7 @@ impl Trading212Client {
             let status = resp.status().as_u16();
             if status == 429 {
                 retries += 1;
+                crate::log_info!("Trading 212 GET {path} HTTP 429 (retry {retries}/{})", self.max_retries);
                 if retries > self.max_retries {
                     return Err("Trading 212 rate limit (HTTP 429) exceeded max retries".to_string());
                 }
@@ -192,8 +194,10 @@ impl Trading212Client {
 
             if !(200..300).contains(&status) {
                 let text = resp.text().await.unwrap_or_default();
+                crate::log_error!("Trading 212 GET {path} HTTP {status}");
                 return Err(format!("HTTP {status}: {}", &text.chars().take(300).collect::<String>()));
             }
+            crate::log_info!("Trading 212 GET {path} HTTP {status}");
             let text = resp.text().await.unwrap_or_default();
             if text.is_empty() {
                 return Ok(json!({}));
@@ -222,6 +226,7 @@ impl Trading212Client {
             let resp = match resp {
                 Ok(r) => r,
                 Err(e) => {
+                    crate::log_error!("Trading 212 connection test network error ({}): {e}", self.base_host);
                     return json!({
                         "status": "network_failure",
                         "environment": self.environment,
@@ -233,6 +238,7 @@ impl Trading212Client {
                 }
             };
             let status = resp.status().as_u16();
+            crate::log_info!("Trading 212 connection test ({}) HTTP {status}", self.environment);
             last_status = Some(status);
 
             if status == 200 {

@@ -240,7 +240,10 @@ export async function fetchPreferences(): Promise<Preferences> {
   return res.json();
 }
 
-export async function updatePreferences(payload: { base_currency: string }): Promise<Preferences> {
+export async function updatePreferences(payload: {
+  base_currency?: string;
+  diagnostics_enabled?: boolean;
+}): Promise<Preferences> {
   const res = await fetch(`${API_BASE}/preferences`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },

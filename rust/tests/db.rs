@@ -33,6 +33,15 @@ fn init_creates_schema_and_default_settings() {
         )
         .unwrap();
     assert_eq!(base_currency, "EUR");
+
+    let diagnostics_enabled: String = conn
+        .query_row(
+            "SELECT value FROM settings WHERE key = 'diagnostics_enabled'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(diagnostics_enabled, "false");
 }
 
 #[test]

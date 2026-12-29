@@ -135,10 +135,11 @@ CREATE TABLE IF NOT EXISTS portfolio_snapshots (
 CREATE INDEX IF NOT EXISTS idx_snapshots_date ON portfolio_snapshots(snap_date);
 "#;
 
-pub const DEFAULT_SETTINGS: [(&str, &str); 3] = [
+pub const DEFAULT_SETTINGS: [(&str, &str); 4] = [
     ("base_currency", "EUR"),
     ("tax_jurisdiction", "NL"),
     ("sync_frequency", "manual"),
+    ("diagnostics_enabled", "false"),
 ];
 
 /// Opens a WAL-mode SQLite pool. The journal mode is persisted in the file, so it

@@ -384,6 +384,30 @@ describe("API Client Tests", () => {
     await expect(updatePreferences({ base_currency: "JPY" })).rejects.toThrow(
       "base_currency must be one of EUR, USD, GBP"
     );
+
+    globalThis.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        base_currency: "EUR",
+        account_currency: "EUR",
+        account_currency_source: "default",
+        supported_base_currencies: ["EUR", "USD", "GBP"],
+        diagnostics_enabled: true,
+        log_path: "/tmp/divyield.log",
+        log_exists: true,
+      }),
+    } as unknown as Response);
+
+    const diagRes = await updatePreferences({ diagnostics_enabled: true });
+    expect(diagRes.diagnostics_enabled).toBe(true);
+    expect(diagRes.log_exists).toBe(true);
+    expect(globalThis.fetch).toHaveBeenCalledWith(
+      "/api/v1/preferences",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({ diagnostics_enabled: true }),
+      })
+    );
   });
 
   it("fetchSyncSettings and updateSyncSettings manage daily sync config", async () => {

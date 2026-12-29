@@ -279,3 +279,18 @@ async fn staged_export_round_trips_once_and_sanitizes_filename() {
     let (status, _) = request(app, Method::GET, url).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
+
+#[tokio::test]
+async fn preferences_keep_their_fields_and_diagnostics_flags() {
+    let dir = tempfile::tempdir().unwrap();
+    let db_path = dir.path().join("contract.db");
+    contract_db(&db_path);
+
+    let app = divyield::build_router(&db_path).unwrap();
+    let prefs = get_json(app, "/api/v1/preferences").await;
+    assert_eq!(prefs["base_currency"], "EUR");
+    assert_eq!(prefs["supported_base_currencies"], serde_json::json!(["EUR", "USD", "GBP"]));
+    assert_eq!(prefs["diagnostics_enabled"], false);
+    assert!(prefs.get("log_path").is_some());
+    assert!(prefs.get("log_exists").is_some());
+}

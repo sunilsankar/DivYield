@@ -3,6 +3,7 @@ import React, { useMemo, useState } from 'react';
 import {
   FlatList,
   StyleSheet,
+  Switch,
   Text,
   TextInput,
   TouchableOpacity,
@@ -59,6 +60,16 @@ export const HoldingsView: React.FC<HoldingsViewProps> = ({
     return list;
   }, [holdings, search, sortBy]);
 
+  const filteredClosed = useMemo(() => {
+    const q = search.toLowerCase().trim();
+    if (!q) return closedPositions;
+    return closedPositions.filter(
+      p =>
+        p.ticker.toLowerCase().includes(q) ||
+        (p.name && p.name.toLowerCase().includes(q))
+    );
+  }, [closedPositions, search]);
+
   const incomeRows = useMemo(() => {
     const q = search.toLowerCase().trim();
     const matches = (ticker: string, name?: string | null) =>
@@ -73,26 +84,24 @@ export const HoldingsView: React.FC<HoldingsViewProps> = ({
     if (!showClosed) return open;
 
     return [
+      ...filteredClosed.map(p => ({
+        ...p,
+        ticker: p.ticker,
+        name: p.name,
+        quantity: p.shares,
+        average_price: p.average_buy_price,
+        current_price: p.average_sell_price ?? 0,
+        market_value: 0,
+        ppl: p.realized_pnl ?? 0,
+        dividend_yield: 0,
+        annual_dividend: 0,
+        currency: p.currency,
+        sector: '',
+        provider: 'manual',
+      }) as unknown as Holding),
       ...open,
-      ...closedPositions
-        .filter(p => matches(p.ticker, p.name))
-        .map(p => ({
-          ...p,
-          ticker: p.ticker,
-          name: p.name,
-          quantity: p.shares,
-          average_price: p.average_buy_price,
-          current_price: p.average_sell_price ?? 0,
-          market_value: 0,
-          ppl: p.realized_pnl ?? 0,
-          dividend_yield: 0,
-          annual_dividend: 0,
-          currency: p.currency,
-          sector: '',
-          provider: 'manual',
-        }) as unknown as Holding),
     ];
-  }, [holdings, closedPositions, search, showClosed]);
+  }, [holdings, filteredClosed, search, showClosed]);
 
   const renderPosition = ({ item }: { item: Holding }) => {
     const isPos = item.ppl >= 0;
@@ -229,6 +238,66 @@ export const HoldingsView: React.FC<HoldingsViewProps> = ({
     );
   };
 
+  const renderClosedCard = (p: ClosedPosition) => {
+    const realized = p.realized_pnl;
+    const retPct = p.realized_pnl_percent;
+    const isPos = realized !== null && realized >= 0;
+
+    return (
+      <View
+        key={`closed-${p.ticker}`}
+        style={[
+          styles.card,
+          {
+            backgroundColor: theme.cardBg,
+            borderColor: theme.cardBorder,
+            borderWidth: isSketch ? 2 : 1,
+          },
+        ]}
+      >
+        <View style={styles.topRow}>
+          <StockLogo ticker={p.ticker} size={40} />
+          <View style={styles.headerInfo}>
+            <View style={styles.tickerWeightRow}>
+              <Text style={[styles.ticker, { color: theme.textPrimary }]}>
+                {formatTicker(p.ticker)}
+              </Text>
+              <View style={styles.closedBadge}>
+                <Text style={styles.closedBadgeText}>Closed</Text>
+              </View>
+              {Boolean(p.closed_at) && (
+                <Text style={styles.weightBadge}>{p.closed_at!.slice(0, 10)}</Text>
+              )}
+            </View>
+            <Text style={styles.name} numberOfLines={1}>
+              {p.name || formatTicker(p.ticker)}
+            </Text>
+          </View>
+          <View style={styles.valueCol}>
+            <Text style={[styles.marketValue, { color: theme.textPrimary }]}>
+              {realized === null ? '-' : `${isPos ? '+' : ''}${money(realized)}`}
+            </Text>
+            {retPct !== null && (
+              <View style={[styles.pnlPill, isPos ? styles.pnlPos : styles.pnlNeg]}>
+                <Text style={[styles.pnlText, isPos ? styles.pnlTextPos : styles.pnlTextNeg]}>
+                  {isPos ? '+' : ''}{retPct.toFixed(1)}%
+                </Text>
+              </View>
+            )}
+          </View>
+        </View>
+
+        <View style={styles.detailsRow}>
+          <Text style={styles.detailText}>
+            Buy: {money(p.average_buy_price)} • Sell:{' '}
+            {p.average_sell_price === null ? '-' : money(p.average_sell_price)}
+          </Text>
+          <Text style={styles.priceText}>Cost: {money(p.cost_basis)}</Text>
+        </View>
+      </View>
+    );
+  };
+
   return (
     <View style={[styles.container, { backgroundColor: theme.background }]}>
       {/* Positions / Income toggle */}
@@ -284,39 +353,33 @@ export const HoldingsView: React.FC<HoldingsViewProps> = ({
         </View>
       </View>
 
-      {mode === 'income' ? (
-        <>
-          <View style={styles.sortRow}>
-            <Text style={styles.sortLabel}>Show closed positions:</Text>
-            <TouchableOpacity
-              style={[
-                styles.toggle,
-                {
-                  backgroundColor: showClosed ? theme.accent : isSketch ? '#faf7f2' : '#ffffff',
-                  borderColor: theme.cardBorder,
-                  borderWidth: 1,
-                },
-              ]}
-              onPress={() => setShowClosed(prev => !prev)}
-            >
-              <Text style={[styles.toggleText, showClosed && styles.toggleTextActive]}>
-                {showClosed ? 'Yes' : 'No'}
-              </Text>
-            </TouchableOpacity>
-          </View>
+      {/* Show Closed Positions Switch */}
+      <View style={styles.switchRow}>
+        <Text style={[styles.sortLabel, { color: theme.textSecondary }]}>
+          Show Closed Positions ({closedPositions.length})
+        </Text>
+        <Switch
+          value={showClosed}
+          onValueChange={setShowClosed}
+          trackColor={{ false: '#cbd5e1', true: theme.accent }}
+          thumbColor="#ffffff"
+        />
+      </View>
 
-          <FlatList
-            data={incomeRows}
-            keyExtractor={item => item.ticker}
-            renderItem={renderIncome}
-            contentContainerStyle={styles.listContent}
-            ListEmptyComponent={
-              <View style={styles.emptyContainer}>
-                <Text style={styles.emptyText}>No matching positions found</Text>
-              </View>
-            }
-          />
-        </>
+      {mode === 'income' ? (
+        <FlatList
+          data={incomeRows}
+          keyExtractor={(item, idx) =>
+            `${(item as unknown as ClosedPosition).realized_pnl !== undefined ? 'closed' : 'open'}-${item.ticker}-${idx}`
+          }
+          renderItem={renderIncome}
+          contentContainerStyle={styles.listContent}
+          ListEmptyComponent={
+            <View style={styles.emptyContainer}>
+              <Text style={styles.emptyText}>No matching positions found</Text>
+            </View>
+          }
+        />
       ) : (
         <>
           {/* Sort Chips */}
@@ -356,10 +419,33 @@ export const HoldingsView: React.FC<HoldingsViewProps> = ({
             keyExtractor={item => item.ticker}
             renderItem={renderPosition}
             contentContainerStyle={styles.listContent}
+            ListHeaderComponent={
+              showClosed ? (
+                <View style={styles.closedSection}>
+                  <Text style={styles.sectionLabel}>
+                    CLOSED POSITIONS ({filteredClosed.length})
+                  </Text>
+                  {filteredClosed.length === 0 ? (
+                    <Text style={styles.closedEmptyText}>
+                      {closedPositions.length === 0
+                        ? 'No closed positions found in transaction history.'
+                        : 'No closed positions match your filter.'}
+                    </Text>
+                  ) : (
+                    filteredClosed.map(renderClosedCard)
+                  )}
+                  <Text style={[styles.sectionLabel, styles.openSectionLabel]}>
+                    OPEN HOLDINGS ({filteredHoldings.length})
+                  </Text>
+                </View>
+              ) : null
+            }
             ListEmptyComponent={
-              <View style={styles.emptyContainer}>
-                <Text style={styles.emptyText}>No matching holdings found</Text>
-              </View>
+              showClosed && filteredClosed.length > 0 ? null : (
+                <View style={styles.emptyContainer}>
+                  <Text style={styles.emptyText}>No matching holdings found</Text>
+                </View>
+              )
             }
           />
         </>
@@ -438,6 +524,31 @@ const styles = StyleSheet.create({
     paddingBottom: 10,
     gap: 8,
   },
+  switchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    paddingBottom: 8,
+  },
+  closedSection: {
+    gap: 10,
+    marginBottom: 4,
+  },
+  sectionLabel: {
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 0.6,
+    color: '#64748b',
+  },
+  openSectionLabel: {
+    marginTop: 6,
+  },
+  closedEmptyText: {
+    fontSize: 12,
+    color: '#94a3b8',
+    paddingVertical: 8,
+  },
   sortLabel: {
     fontSize: 12,
     fontWeight: '600',
@@ -454,19 +565,6 @@ const styles = StyleSheet.create({
     color: '#64748b',
   },
   sortChipTextActive: {
-    color: '#ffffff',
-  },
-  toggle: {
-    paddingHorizontal: 12,
-    paddingVertical: 4,
-    borderRadius: 8,
-  },
-  toggleText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: '#64748b',
-  },
-  toggleTextActive: {
     color: '#ffffff',
   },
   listContent: {

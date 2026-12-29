@@ -5,9 +5,9 @@ import {
   batchUpsertHoldings,
   batchUpsertTransactions,
   getDb,
+  getSetting,
   replaceForecastDividends,
   setSetting,
-  updateHoldingEnrichment,
   tryAcquireSyncLock,
   releaseSyncLock,
 } from './database';
@@ -52,11 +52,56 @@ export async function runSync(onProgress?: (progress: SyncProgress) => void): Pr
     }
 
     const client = new Trading212Client(creds);
+    const db = await getDb();
+
+    // Load cached metadata, existing holding profiles (for ISIN & Yahoo sector reuse),
+    // and known external IDs sequentially so expo-sqlite never hits lock contention.
+    const existingHoldingRows = await db.getAllAsync<{
+      ticker: string;
+      isin: string | null;
+      sector: string | null;
+      industry: string | null;
+    }>('SELECT ticker, isin, sector, industry FROM holdings');
+    const knownTxRows = await db.getAllAsync<{ external_id: string }>(
+      'SELECT external_id FROM transactions WHERE external_id IS NOT NULL'
+    );
+    const knownDivRows = await db.getAllAsync<{ external_id: string }>(
+      "SELECT external_id FROM dividend_events WHERE source = 'TRADING212' AND external_id IS NOT NULL"
+    );
+    const cachedCatalogStr = await getSetting('t212_instruments_catalog', '');
+    const cachedFetchedAtStr = await getSetting('t212_instruments_fetched_at', '0');
+
+    const existingProfileByTicker = new Map<
+      string,
+      { isin: string | null; sector: string | null; industry: string | null }
+    >();
+    for (const row of existingHoldingRows) {
+      existingProfileByTicker.set(row.ticker, {
+        isin: row.isin,
+        sector: row.sector,
+        industry: row.industry,
+      });
+    }
+    const knownTxIds = new Set(knownTxRows.map((r) => r.external_id));
+    const knownDivIds = new Set(knownDivRows.map((r) => r.external_id));
+
+    const INSTRUMENTS_TTL_MS = 24 * 60 * 60 * 1000;
+    const cacheAgeMs = Date.now() - (Number(cachedFetchedAtStr) || 0);
+    let cachedCatalog: Array<{ ticker: string; name: string; type?: string; currency: string }> =
+      [];
+    if (cachedCatalogStr && cacheAgeMs >= 0 && cacheAgeMs < INSTRUMENTS_TTL_MS) {
+      try {
+        const parsed = JSON.parse(cachedCatalogStr);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          cachedCatalog = parsed;
+        }
+      } catch {
+        // fall back to fresh fetch below
+      }
+    }
 
     // Fetch every Trading 212 source at once: the requests are independent and
     // the client paces them.
-    // ponytail: one parallel round; the desktop core fetches the same sources
-    // one after another.
     const safe = async <T,>(label: string, promise: Promise<T>, fallback: T): Promise<T> => {
       try {
         return await promise;
@@ -67,14 +112,51 @@ export async function runSync(onProgress?: (progress: SyncProgress) => void): Pr
     };
 
     updateProgress(1, 'Fetching account, portfolio & history...');
-    const [cash, instruments, portfolio, rawOrders, rawCashTxs, rawDividends] = await Promise.all([
-      client.getCash(),
-      safe('Metadata fetch fallback', client.getInstruments(), []),
-      client.getPortfolio(),
-      safe('Orders fetch warning', client.getAllOrders(8), []),
-      safe('Cash transactions warning', client.getAllTransactions(8), []),
-      safe('Dividends fetch warning', client.getAllDividends(100), []),
-    ]);
+    const [cash, fetchedInstruments, portfolio, rawOrders, rawCashTxs, rawDividends] =
+      await Promise.all([
+        client.getCash(),
+        cachedCatalog.length > 0
+          ? Promise.resolve<
+              Array<{ ticker: string; name: string; isin: string; currencyCode: string; type?: string }> | null
+            >(null)
+          : safe('Metadata fetch fallback', client.getInstruments(), []),
+        client.getPortfolio(),
+        safe(
+          'Orders fetch warning',
+          client.getAllOrders(8, (items) =>
+            knownTxIds.size > 0 &&
+            items.every((item) => {
+              const order = item.order || item;
+              const status = (order.status || '').toUpperCase();
+              return status === 'FILLED' && order.id != null && knownTxIds.has(`t212-ord-${order.id}`);
+            })
+          ),
+          []
+        ),
+        safe(
+          'Cash transactions warning',
+          client.getAllTransactions(8, (items) =>
+            knownTxIds.size > 0 &&
+            items.every((item) => item.id != null && knownTxIds.has(`t212-tx-${item.id}`))
+          ),
+          []
+        ),
+        safe(
+          'Dividends fetch warning',
+          client.getAllDividends(100, (items) =>
+            knownDivIds.size > 0 &&
+            items.every((item) => {
+              const key = item.reference
+                ? `t212-div-${item.reference}`
+                : item.id != null
+                ? `t212-div-${item.id}`
+                : null;
+              return key !== null && knownDivIds.has(key);
+            })
+          ),
+          []
+        ),
+      ]);
 
     // Step 1: Cash balances
     const accountCurrency = cash.currency || 'EUR';
@@ -85,19 +167,38 @@ export async function runSync(onProgress?: (progress: SyncProgress) => void): Pr
 
     // Step 2: Instruments metadata
     updateProgress(2, 'Loading instrument metadata & ISINs...');
-    const metaMap = new Map<string, { name: string; isin: string; currency: string; type?: string }>();
+    const metaMap = new Map<string, { name: string; isin?: string; currency: string; type?: string }>();
     const instrumentCurrencies = new Map<string, string>();
-    for (const inst of instruments) {
-      metaMap.set(inst.ticker, {
-        name: inst.name,
-        isin: inst.isin,
-        currency: inst.currencyCode,
-        type: inst.type,
-      });
-      instrumentCurrencies.set(inst.ticker, inst.currencyCode);
+
+    let instruments = fetchedInstruments;
+    if (instruments === null) {
+      for (const inst of cachedCatalog) {
+        metaMap.set(inst.ticker, {
+          name: inst.name,
+          currency: inst.currency,
+          type: inst.type,
+        });
+        instrumentCurrencies.set(inst.ticker, inst.currency);
+      }
+      // Refresh full catalog only if a holding isn't covered by cache.
+      if (portfolio.some((pos) => !metaMap.has(pos.ticker))) {
+        instruments = await safe('Metadata fetch fallback', client.getInstruments(), []);
+        metaMap.clear();
+        instrumentCurrencies.clear();
+      }
     }
 
-    if (instruments.length > 0) {
+    if (instruments && instruments.length > 0) {
+      for (const inst of instruments) {
+        metaMap.set(inst.ticker, {
+          name: inst.name,
+          isin: inst.isin,
+          currency: inst.currencyCode,
+          type: inst.type,
+        });
+        instrumentCurrencies.set(inst.ticker, inst.currencyCode);
+      }
+
       // Cache instrument tickers for instant future investment candidate verification
       // ponytail: json-stringified ticker array in settings; dedicated table if catalog expands
       const t212Tickers = instruments.map((i) => i.ticker);
@@ -113,6 +214,7 @@ export async function runSync(onProgress?: (progress: SyncProgress) => void): Pr
           currency: i.currencyCode,
         }));
       await setSetting('t212_instruments_catalog', JSON.stringify(stockEtfCatalog));
+      await setSetting('t212_instruments_fetched_at', String(Date.now()));
     }
 
     // Step 3: Portfolio holdings & FX rates
@@ -146,6 +248,7 @@ export async function runSync(onProgress?: (progress: SyncProgress) => void): Pr
 
     const holdings: Holding[] = portfolio.map(pos => {
       const meta = metaMap.get(pos.ticker);
+      const existing = existingProfileByTicker.get(pos.ticker);
       const curr = meta?.currency || 'EUR';
       const fx = rates[curr] || 1.0;
 
@@ -158,7 +261,7 @@ export async function runSync(onProgress?: (progress: SyncProgress) => void): Pr
       return {
         ticker: pos.ticker,
         name: meta?.name || pos.ticker,
-        isin: meta?.isin || null,
+        isin: meta?.isin || existing?.isin || null,
         quantity: pos.quantity,
         average_price: avgPriceEur,
         current_price: currentPriceEur,
@@ -274,8 +377,8 @@ export async function runSync(onProgress?: (progress: SyncProgress) => void): Pr
 
     // Step 7: Enrich with Yahoo Finance (sectors, industries, and future dividend projections)
     updateProgress(7, 'Enriching with Yahoo Finance (sectors & future dividends)...');
-    // ponytail: bounded concurrency of 6 balances sync speed with Yahoo rate limits; upgrade to persistent cache if user permits storage
-    const ENRICH_WORKERS = 6;
+    // Match desktop core concurrency (WORKERS = 8) and reuse known sector/industry from SQLite.
+    const ENRICH_WORKERS = 8;
     const enrichmentResults: Array<YahooEnrichmentResult | null> = new Array(holdings.length).fill(null);
     let nextIndex = 0;
     const worker = async () => {
@@ -284,7 +387,13 @@ export async function runSync(onProgress?: (progress: SyncProgress) => void): Pr
         const h = holdings[i];
         try {
           const trading212Ticker = h.external_id || h.ticker;
-          enrichmentResults[i] = await enrichInstrument(trading212Ticker, h.name, h.quantity);
+          const cachedProfile = existingProfileByTicker.get(h.ticker);
+          enrichmentResults[i] = await enrichInstrument(
+            trading212Ticker,
+            h.name,
+            h.quantity,
+            cachedProfile
+          );
         } catch (enrichErr) {
           console.warn(`[Sync] Enrichment skipped for ${h.ticker}:`, enrichErr);
         }
@@ -347,7 +456,6 @@ export async function runSync(onProgress?: (progress: SyncProgress) => void): Pr
     await setSetting('last_synced', nowIso);
     await setSetting('trading212_sync_status', 'success');
 
-    const db = await getDb();
     await db.runAsync(
       `INSERT INTO sync_log (provider, status, items_synced) VALUES (?, ?, ?)`,
       'TRADING212',

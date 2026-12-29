@@ -53,7 +53,7 @@ export class Trading212Client {
     const headers: Record<string, string> = {
       Authorization: this.getAuthHeader(),
       Accept: 'application/json',
-      'User-Agent': 'DivYield-Mobile/0.1.0',
+      'User-Agent': 'DivYield-Mobile/1.0.0',
     };
 
     let attempt = 0;
@@ -65,7 +65,12 @@ export class Trading212Client {
 
         if (res.status === 429) {
           attempt++;
-          const waitTime = Math.min(10000, 1000 * Math.pow(2, attempt));
+          const retryAfter = Number(res.headers?.get?.('retry-after'));
+          const fallbackWait = Math.min(10000, 1500 * attempt);
+          const waitTime =
+            Number.isFinite(retryAfter) && retryAfter > 0
+              ? Math.max(1500, Math.min(15000, retryAfter * 1000))
+              : fallbackWait;
           await this.sleep(waitTime);
           continue;
         }
@@ -132,7 +137,11 @@ export class Trading212Client {
     return this.request('/equity/portfolio');
   }
 
-  private async fetchPaginated<T = any>(initialPath: string, maxPages: number): Promise<T[]> {
+  private async fetchPaginated<T = any>(
+    initialPath: string,
+    maxPages: number,
+    shouldStopOnPage?: (items: T[]) => boolean
+  ): Promise<T[]> {
     const items: T[] = [];
     let nextPath: string | null = initialPath;
     let pages = 0;
@@ -142,6 +151,9 @@ export class Trading212Client {
         const res: { items?: T[]; nextPagePath?: string | null } = await this.request(nextPath);
         if (res?.items && Array.isArray(res.items)) {
           items.push(...res.items);
+          if (res.items.length > 0 && shouldStopOnPage?.(res.items)) {
+            break;
+          }
         }
         nextPath = res?.nextPagePath || null;
         pages++;
@@ -152,15 +164,24 @@ export class Trading212Client {
     return items;
   }
 
-  async getAllOrders(maxPages: number = 10): Promise<Array<any>> {
-    return this.fetchPaginated('/equity/history/orders?limit=50', maxPages);
+  async getAllOrders(
+    maxPages: number = 10,
+    shouldStopOnPage?: (items: any[]) => boolean
+  ): Promise<Array<any>> {
+    return this.fetchPaginated('/equity/history/orders?limit=50', maxPages, shouldStopOnPage);
   }
 
-  async getAllTransactions(maxPages: number = 10): Promise<Array<any>> {
-    return this.fetchPaginated('/equity/history/transactions?limit=50', maxPages);
+  async getAllTransactions(
+    maxPages: number = 10,
+    shouldStopOnPage?: (items: any[]) => boolean
+  ): Promise<Array<any>> {
+    return this.fetchPaginated('/equity/history/transactions?limit=50', maxPages, shouldStopOnPage);
   }
 
-  async getAllDividends(maxPages: number = 15): Promise<Array<any>> {
-    return this.fetchPaginated('/equity/history/dividends?limit=50', maxPages);
+  async getAllDividends(
+    maxPages: number = 15,
+    shouldStopOnPage?: (items: any[]) => boolean
+  ): Promise<Array<any>> {
+    return this.fetchPaginated('/equity/history/dividends?limit=50', maxPages, shouldStopOnPage);
   }
 }
