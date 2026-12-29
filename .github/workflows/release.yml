@@ -229,6 +229,34 @@ jobs:
     permissions:
       contents: write
     steps:
+      - name: Checkout Release Notes
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: CHANGELOG.md
+
+      - name: Extract Release Notes
+        id: notes
+        shell: bash
+        run: |
+          ver="${GITHUB_REF_NAME#v}"
+          notes=""
+          if [ -f CHANGELOG.md ]; then
+            notes=$(awk -v v="$ver" '
+              /^## \[/ {
+                if (in_sec) exit
+                if (index($0, "## [" v "]") == 1) { in_sec=1; next }
+              }
+              in_sec { print }
+            ' CHANGELOG.md)
+          fi
+          {
+            echo 'body<<EOF_RELEASE_NOTES_9F3A'
+            if [ -n "$notes" ]; then
+              printf '%s\n' "$notes"
+            fi
+            echo 'EOF_RELEASE_NOTES_9F3A'
+          } >> "$GITHUB_OUTPUT"
+
       - name: Remove the previous release for this tag
         # Lets a re-pushed tag replace its release instead of failing.
         run: gh release delete "${{ github.ref_name }}" --yes || true
@@ -247,5 +275,6 @@ jobs:
         with:
           name: DivYield ${{ github.ref_name }}
           prerelease: true
+          body: ${{ steps.notes.outputs.body }}
           generate_release_notes: true
           files: release-assets/*
