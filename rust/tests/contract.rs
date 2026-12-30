@@ -101,6 +101,16 @@ async fn analytics_endpoints_report_the_same_totals() {
     assert_eq!(value["uninvested_cash"], 1500.0);
     assert_eq!(value["total_portfolio_value"], 14200.0);
     assert_eq!(value["holdings_count"], 2);
+
+    let app = divyield::build_router(&db_path).unwrap();
+    let growth = get_json(app, "/api/v1/analytics/growth").await;
+    assert!(growth.get("years").is_some());
+    assert!(growth.get("cagr_percent").is_some());
+    assert!(growth.get("dividend_growth_1y_percent").is_some());
+    assert!(growth.get("dividend_growth_5y_percent").is_some());
+    assert!(growth.get("yearly_per_share_growth").is_some());
+    assert!(growth.get("assets_breakdown_5y").is_some());
+    assert!(growth.get("assets_breakdown_1y").is_some());
 }
 
 #[tokio::test]

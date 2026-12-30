@@ -232,3 +232,55 @@ async fn analytics_overview_and_diversification_match_python_backend() {
     // AAPL ends with "L", so the Python ticker-suffix heuristic calls it UK.
     assert_eq!(json["geographic_exposure"][0]["region"], "United Kingdom");
 }
+
+#[tokio::test]
+async fn analytics_growth_computes_weighted_1y_5y_yearly_and_buckets() {
+    let dir = tempfile::tempdir().unwrap();
+    let db_path = dir.path().join("divyield.db");
+    seeded_db(&db_path);
+    {
+        let conn = Connection::open(&db_path).unwrap();
+        let history = r#"[
+            {"years_ago":0,"period_start":"2025-12-29","period_end":"2026-12-29","per_share":1.20,"growth_percent":12.0},
+            {"years_ago":1,"period_start":"2024-12-29","period_end":"2025-12-29","per_share":1.07,"growth_percent":10.0}
+        ]"#;
+        conn.execute(
+            "UPDATE holdings SET div_growth_1y = 12.0, div_growth_5y = 14.0, div_growth_history = ? WHERE ticker = 'AAPL'",
+            [history],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO holdings (provider, external_id, ticker, name, isin, currency,
+                                   quantity, average_price, current_price, market_value,
+                                   sector, industry, dividend_yield, annual_dividend,
+                                   div_growth_1y, div_growth_5y, div_growth_history)
+             VALUES ('trading212', 'x2', 'O', 'Realty Income', 'US7561091049', 'USD',
+                     10, 50, 55, 550, 'Real Estate', 'REIT', 5.0, 24.0, 4.0, 2.5, ?)",
+            [r#"[{"years_ago":0,"period_start":"2025-12-29","period_end":"2026-12-29","per_share":3.0,"growth_percent":4.0}]"#],
+        )
+        .unwrap();
+    }
+
+    let app = divyield::build_router(&db_path).unwrap();
+    let (status, json) = get(app, "/api/v1/analytics/growth").await;
+    assert_eq!(status, StatusCode::OK);
+    // Equal annual_dividend weight (24.0 vs 24.0): (12+4)/2 = 8.0, (14+2.5)/2 = 8.25.
+    assert_eq!(json["dividend_growth_1y_percent"], 8.0);
+    assert_eq!(json["dividend_growth_5y_percent"], 8.25);
+    assert_eq!(json["growth_1y_assets_count"], 2);
+    assert_eq!(json["growth_5y_assets_count"], 2);
+
+    let buckets = json["assets_breakdown_5y"].as_array().unwrap();
+    assert_eq!(buckets[0]["bucket"], ">11%/year");
+    assert_eq!(buckets[0]["count"], 1);
+    assert_eq!(buckets[1]["bucket"], "<3%/year");
+    assert_eq!(buckets[1]["count"], 1);
+
+    let yearly = json["yearly_per_share_growth"].as_array().unwrap();
+    assert_eq!(yearly[0]["year_label"], "Last 12M");
+    assert_eq!(yearly[0]["growth_percent"], 8.0);
+    assert_eq!(yearly[0]["asset_count"], 2);
+    assert_eq!(yearly[1]["year_label"], "1–2Y Ago");
+    assert_eq!(yearly[1]["growth_percent"], 10.0);
+    assert_eq!(yearly[1]["asset_count"], 1);
+}

@@ -8,6 +8,7 @@ use std::collections::{HashMap, HashSet};
 use crate::db;
 use crate::error::ApiError;
 use crate::round::{r1, r2, r4, round_int};
+use crate::services::yahoo_sync::DividendGrowthPeriod;
 use crate::AppState;
 
 #[derive(Serialize, Clone)]
@@ -103,9 +104,44 @@ pub struct HistoricalAnnualGrowthItem {
 }
 
 #[derive(Serialize)]
+pub struct GrowthBucketAsset {
+    pub ticker: String,
+    pub name: String,
+    pub growth_percent: f64,
+    pub annual_dividend: f64,
+    pub market_value: f64,
+}
+
+#[derive(Serialize)]
+pub struct GrowthBucketItem {
+    pub bucket: String,
+    pub count: usize,
+    pub percentage: f64,
+    pub color: String,
+    pub assets: Vec<GrowthBucketAsset>,
+}
+
+#[derive(Serialize)]
+pub struct PortfolioYearlyGrowthItem {
+    pub years_ago: usize,
+    pub year_label: String,
+    pub period_start: String,
+    pub period_end: String,
+    pub growth_percent: Option<f64>,
+    pub asset_count: usize,
+}
+
+#[derive(Serialize)]
 pub struct DividendGrowthResponse {
     pub years: Vec<HistoricalAnnualGrowthItem>,
     pub cagr_percent: Option<f64>,
+    pub dividend_growth_1y_percent: Option<f64>,
+    pub dividend_growth_5y_percent: Option<f64>,
+    pub growth_1y_assets_count: usize,
+    pub growth_5y_assets_count: usize,
+    pub yearly_per_share_growth: Vec<PortfolioYearlyGrowthItem>,
+    pub assets_breakdown_5y: Vec<GrowthBucketItem>,
+    pub assets_breakdown_1y: Vec<GrowthBucketItem>,
 }
 
 #[derive(Serialize)]
@@ -637,6 +673,108 @@ pub async fn get_dividend_projections(
     }))
 }
 
+struct GrowthHoldingRow {
+    ticker: String,
+    name: String,
+    annual_dividend: f64,
+    market_value: f64,
+    div_growth_1y: Option<f64>,
+    div_growth_5y: Option<f64>,
+    history: Vec<DividendGrowthPeriod>,
+}
+
+const GROWTH_BUCKETS: [(&str, &str, f64, f64); 5] = [
+    // (label, color, min_inclusive, max_exclusive)
+    (">11%/year", "#1f8a8c", 11.0, f64::INFINITY),
+    ("8-11%/year", "#63b3c0", 8.0, 11.0000001),
+    ("5-8%/year", "#f5cf47", 5.0, 8.0),
+    ("3-5%/year", "#60a5fa", 3.0, 5.0),
+    ("<3%/year", "#f97316", f64::NEG_INFINITY, 3.0),
+];
+
+fn weighted_growth_average<'a, I>(items: I) -> (Option<f64>, usize)
+where
+    I: IntoIterator<Item = (&'a GrowthHoldingRow, f64)>,
+{
+    let mut weighted_sum = 0.0_f64;
+    let mut total_weight = 0.0_f64;
+    let mut simple_sum = 0.0_f64;
+    let mut count = 0_usize;
+
+    for (h, rate) in items {
+        if !rate.is_finite() {
+            continue;
+        }
+        count += 1;
+        simple_sum += rate;
+        let weight = if h.annual_dividend > 0.0 {
+            h.annual_dividend
+        } else {
+            h.market_value
+        };
+        if weight > 0.0 {
+            weighted_sum += rate * weight;
+            total_weight += weight;
+        }
+    }
+
+    if count == 0 {
+        return (None, 0);
+    }
+    let avg = if total_weight > 0.0 {
+        weighted_sum / total_weight
+    } else {
+        simple_sum / count as f64
+    };
+    (Some(r2(avg)), count)
+}
+
+fn build_growth_breakdown(items: &[(&GrowthHoldingRow, f64)]) -> Vec<GrowthBucketItem> {
+    let total = items.len();
+    if total == 0 {
+        return Vec::new();
+    }
+
+    let mut out = Vec::new();
+    for &(label, color, min_val, max_val) in &GROWTH_BUCKETS {
+        let mut matched: Vec<GrowthBucketAsset> = items
+            .iter()
+            .filter(|(_, rate)| {
+                if label == ">11%/year" {
+                    *rate > 11.0
+                } else {
+                    *rate >= min_val && *rate < max_val
+                }
+            })
+            .map(|(h, rate)| GrowthBucketAsset {
+                ticker: h.ticker.clone(),
+                name: h.name.clone(),
+                growth_percent: r2(*rate),
+                annual_dividend: r2(h.annual_dividend),
+                market_value: r2(h.market_value),
+            })
+            .collect();
+
+        if matched.is_empty() {
+            continue;
+        }
+        matched.sort_by(|a, b| {
+            b.growth_percent
+                .partial_cmp(&a.growth_percent)
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
+        let count = matched.len();
+        out.push(GrowthBucketItem {
+            bucket: label.to_string(),
+            count,
+            percentage: r1(count as f64 / total as f64 * 100.0),
+            color: color.to_string(),
+            assets: matched,
+        });
+    }
+    out
+}
+
 pub async fn get_dividend_growth(
     State(state): State<AppState>,
 ) -> Result<Json<DividendGrowthResponse>, ApiError> {
@@ -670,13 +808,6 @@ pub async fn get_dividend_growth(
         });
     }
 
-    if items.is_empty() {
-        return Ok(Json(DividendGrowthResponse {
-            years: vec![],
-            cagr_percent: None,
-        }));
-    }
-
     let cagr = if items.len() >= 2 && items[0].received_amount > 0.0 {
         let first_amt = items[0].received_amount;
         let last_amt = items[items.len() - 1].received_amount;
@@ -692,9 +823,96 @@ pub async fn get_dividend_growth(
         None
     };
 
+    // Load active holdings for per-share 1Y, 5Y, yearly, and asset breakdown metrics.
+    let mut h_stmt = conn.prepare(
+        "SELECT ticker, name, annual_dividend, market_value, div_growth_1y, div_growth_5y, div_growth_history
+         FROM holdings
+         WHERE quantity > 0
+         ORDER BY market_value DESC",
+    )?;
+    let holding_rows = h_stmt
+        .query_map([], |row| {
+            let ticker: String = row.get::<_, Option<String>>(0)?.unwrap_or_default();
+            let name = row
+                .get::<_, Option<String>>(1)?
+                .unwrap_or_else(|| ticker.clone());
+            let annual_dividend = row.get::<_, Option<f64>>(2)?.unwrap_or(0.0);
+            let market_value = row.get::<_, Option<f64>>(3)?.unwrap_or(0.0);
+            let div_growth_1y = row.get::<_, Option<f64>>(4)?;
+            let div_growth_5y = row.get::<_, Option<f64>>(5)?;
+            let history_raw = row.get::<_, Option<String>>(6)?;
+            let history = history_raw
+                .and_then(|s| serde_json::from_str::<Vec<DividendGrowthPeriod>>(&s).ok())
+                .unwrap_or_default();
+            Ok(GrowthHoldingRow {
+                ticker,
+                name,
+                annual_dividend,
+                market_value,
+                div_growth_1y,
+                div_growth_5y,
+                history,
+            })
+        })?
+        .filter_map(|r| r.ok())
+        .collect::<Vec<_>>();
+
+    let rates_1y: Vec<(&GrowthHoldingRow, f64)> = holding_rows
+        .iter()
+        .filter_map(|h| h.div_growth_1y.map(|g| (h, g)))
+        .collect();
+    let rates_5y: Vec<(&GrowthHoldingRow, f64)> = holding_rows
+        .iter()
+        .filter_map(|h| h.div_growth_5y.map(|g| (h, g)))
+        .collect();
+
+    let (dividend_growth_1y_percent, growth_1y_assets_count) =
+        weighted_growth_average(rates_1y.iter().copied());
+    let (dividend_growth_5y_percent, growth_5y_assets_count) =
+        weighted_growth_average(rates_5y.iter().copied());
+
+    let assets_breakdown_1y = build_growth_breakdown(&rates_1y);
+    let assets_breakdown_5y = build_growth_breakdown(&rates_5y);
+
+    let year_labels = ["Last 12M", "1–2Y Ago", "2–3Y Ago", "3–4Y Ago", "4–5Y Ago"];
+    let mut yearly_per_share_growth = Vec::new();
+    for (years_ago, label) in year_labels.iter().enumerate() {
+        let mut period_start = String::new();
+        let mut period_end = String::new();
+        let matched: Vec<(&GrowthHoldingRow, f64)> = holding_rows
+            .iter()
+            .filter_map(|h| {
+                let period = h.history.iter().find(|p| p.years_ago == years_ago)?;
+                if period_start.is_empty() {
+                    period_start = period.period_start.clone();
+                    period_end = period.period_end.clone();
+                }
+                period.growth_percent.map(|g| (h, g))
+            })
+            .collect();
+        if !matched.is_empty() {
+            let (growth_percent, asset_count) = weighted_growth_average(matched);
+            yearly_per_share_growth.push(PortfolioYearlyGrowthItem {
+                years_ago,
+                year_label: (*label).to_string(),
+                period_start,
+                period_end,
+                growth_percent,
+                asset_count,
+            });
+        }
+    }
+
     Ok(Json(DividendGrowthResponse {
         years: items,
         cagr_percent: cagr,
+        dividend_growth_1y_percent,
+        dividend_growth_5y_percent,
+        growth_1y_assets_count,
+        growth_5y_assets_count,
+        yearly_per_share_growth,
+        assets_breakdown_5y,
+        assets_breakdown_1y,
     }))
 }
 

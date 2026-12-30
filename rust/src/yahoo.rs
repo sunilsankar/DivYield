@@ -124,7 +124,7 @@ impl YahooClient {
     /// Price, currency and the dividend history of a Yahoo symbol.
     pub async fn chart(&self, symbol: &str) -> Result<ChartInfo, String> {
         let url = format!(
-            "{CHART_URL}/{}?events=div&range=5y&interval=1d",
+            "{CHART_URL}/{}?events=div&range=10y&interval=1mo",
             urlencode(symbol)
         );
         let data = self.get_json(&url).await?;

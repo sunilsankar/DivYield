@@ -408,6 +408,10 @@ export async function runSync(onProgress?: (progress: SyncProgress) => void): Pr
       dividend_yield?: number;
       annual_dividend?: number;
       payout_frequency?: string;
+      has_chart?: boolean;
+      div_growth_1y?: number | null;
+      div_growth_5y?: number | null;
+      div_growth_history?: string | null;
     }> = [];
     const forecastDividends: DividendEvent[] = [];
 
@@ -428,6 +432,10 @@ export async function runSync(onProgress?: (progress: SyncProgress) => void): Pr
           dividend_yield: enriched.dividendYield,
           annual_dividend: totalAnnualDividendEur,
           payout_frequency: enriched.payoutFrequency,
+          has_chart: enriched.hasChart,
+          div_growth_1y: enriched.divGrowth1y ?? null,
+          div_growth_5y: enriched.divGrowth5y ?? null,
+          div_growth_history: enriched.divGrowthHistory ?? null,
         });
 
         for (const proj of enriched.futureDividends) {

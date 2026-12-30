@@ -10,13 +10,14 @@ import {
   fetchAnalyticsOverview,
   fetchProjections,
   fetchDividendGrowth,
+  triggerEnrichment,
 } from "../../lib/api";
 import {
   AnalyticsOverview,
   ProjectionsResult,
   DividendGrowthResult,
-  HistoricalAnnualGrowthItem,
 } from "../../types";
+import { DividendGrowthSection } from "./DividendGrowthSection";
 import {
   AreaChart,
   Area,
@@ -34,7 +35,21 @@ export const AnalyticsView: React.FC = () => {
   const [projections, setProjections] = useState<ProjectionsResult | null>(null);
   const [growth, setGrowth] = useState<DividendGrowthResult | null>(null);
   const [loading, setLoading] = useState(true);
+  const [enriching, setEnriching] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const handleEnrichGrowth = async () => {
+    try {
+      setEnriching(true);
+      setError(null);
+      await triggerEnrichment();
+      await loadData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load Yahoo dividend history");
+    } finally {
+      setEnriching(false);
+    }
+  };
 
   // Projection Controls
   const [projYears, setProjYears] = useState<number>(10);
@@ -202,6 +217,14 @@ export const AnalyticsView: React.FC = () => {
           </div>
         </div>
       )}
+
+      {/* Dividend Growth (12M, 5Y CAGR, Assets Breakdown Donut & Every Year) */}
+      <DividendGrowthSection
+        growth={growth}
+        formatCurrency={formatCurrency}
+        onEnrich={handleEnrichGrowth}
+        enriching={enriching}
+      />
 
       {/* Forward Dividend & Wealth Projection Simulator */}
       <div className="bg-white rounded-2xl p-6 border border-slate-200/80 shadow-sm space-y-6">
@@ -511,48 +534,6 @@ export const AnalyticsView: React.FC = () => {
           </div>
         </div>
       </div>
-
-      {/* Historical Dividend Growth (YoY & CAGR) */}
-      {growth && growth.years.length > 0 && (
-        <div className="bg-white rounded-2xl p-6 border border-slate-200/80 shadow-sm space-y-4">
-          <div className="pb-3 border-b border-slate-100 flex items-center justify-between">
-            <div>
-              <h3 className="font-semibold text-base text-slate-900">
-                Annual Dividend Growth Trajectory
-              </h3>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Historical received dividend cash flows by calendar year
-              </p>
-            </div>
-            {growth.cagr_percent !== null && growth.cagr_percent !== undefined && (
-              <span className="text-xs font-semibold px-3 py-1 bg-emerald-50 border border-emerald-200 rounded-xl text-emerald-800">
-                CAGR: {growth.cagr_percent > 0 ? "+" : ""}{growth.cagr_percent}%
-              </span>
-            )}
-          </div>
-
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            {growth.years.map((yr: HistoricalAnnualGrowthItem) => (
-              <div key={yr.year} className="p-4 bg-slate-50/70 border border-slate-200/80 rounded-xl">
-                <span className="text-[10px] font-medium text-slate-400 uppercase tracking-wider block">{yr.year}</span>
-                <span className="text-xl font-bold text-slate-900 mt-0.5 block">
-                  {formatCurrency(yr.received_amount)}
-                </span>
-                {yr.growth_rate_percent !== null && yr.growth_rate_percent !== undefined && (
-                  <span
-                    className={`block text-[11px] font-medium mt-1 ${
-                      yr.growth_rate_percent >= 0 ? "text-emerald-600" : "text-rose-600"
-                    }`}
-                  >
-                    {yr.growth_rate_percent >= 0 ? "+" : ""}
-                    {yr.growth_rate_percent}% YoY
-                  </span>
-                )}
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
     </div>
   );
 };

@@ -60,6 +60,9 @@ export async function initDatabase(db: SQLite.SQLiteDatabase): Promise<void> {
       dividend_yield REAL DEFAULT 0,
       annual_dividend REAL DEFAULT 0,
       payout_frequency TEXT,
+      div_growth_1y REAL,
+      div_growth_5y REAL,
+      div_growth_history TEXT,
       provider TEXT NOT NULL DEFAULT 'TRADING212',
       external_id TEXT,
       updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -112,6 +115,18 @@ export async function initDatabase(db: SQLite.SQLiteDatabase): Promise<void> {
     CREATE INDEX IF NOT EXISTS idx_dividend_events_status_date ON dividend_events(status, payment_date DESC);
     CREATE INDEX IF NOT EXISTS idx_holdings_qty_market_val ON holdings(quantity, market_value DESC);
   `);
+
+  const cols = await db.getAllAsync<{ name: string }>('PRAGMA table_info(holdings)');
+  const existingCols = new Set(cols.map((c) => c.name));
+  for (const [col, def] of [
+    ['div_growth_1y', 'REAL'],
+    ['div_growth_5y', 'REAL'],
+    ['div_growth_history', 'TEXT'],
+  ] as const) {
+    if (!existingCols.has(col)) {
+      await db.execAsync(`ALTER TABLE holdings ADD COLUMN ${col} ${def};`);
+    }
+  }
 }
 
 export async function getSetting(key: string, defaultValue: string = ''): Promise<string> {
@@ -502,6 +517,10 @@ export async function batchUpdateHoldingEnrichment(
     dividend_yield?: number;
     annual_dividend?: number;
     payout_frequency?: string;
+    has_chart?: boolean;
+    div_growth_1y?: number | null;
+    div_growth_5y?: number | null;
+    div_growth_history?: string | null;
   }>
 ): Promise<void> {
   if (updates.length === 0) return;
@@ -514,6 +533,9 @@ export async function batchUpdateHoldingEnrichment(
       dividend_yield = COALESCE(?, dividend_yield),
       annual_dividend = COALESCE(?, annual_dividend),
       payout_frequency = COALESCE(?, payout_frequency),
+      div_growth_1y = CASE WHEN ? THEN ? ELSE div_growth_1y END,
+      div_growth_5y = CASE WHEN ? THEN ? ELSE div_growth_5y END,
+      div_growth_history = CASE WHEN ? THEN ? ELSE div_growth_history END,
       updated_at = CURRENT_TIMESTAMP
     WHERE ticker = ?
   `;
@@ -521,12 +543,19 @@ export async function batchUpdateHoldingEnrichment(
   try {
     await db.withExclusiveTransactionAsync(async () => {
       for (const u of updates) {
+        const hasChart = u.has_chart ? 1 : 0;
         await statement.executeAsync([
           u.sector ?? null,
           u.industry ?? null,
           u.dividend_yield ?? null,
           u.annual_dividend ?? null,
           u.payout_frequency ?? null,
+          hasChart,
+          u.div_growth_1y ?? null,
+          hasChart,
+          u.div_growth_5y ?? null,
+          hasChart,
+          u.div_growth_history ?? null,
           u.ticker,
         ]);
       }

@@ -307,6 +307,14 @@ export async function fetchDividendGrowth(): Promise<DividendGrowthResponse> {
   return res.json();
 }
 
+export async function triggerEnrichment(): Promise<{ success: boolean; message: string }> {
+  const res = await fetch(`${API_BASE}/enrich`, { method: "POST" });
+  if (!res.ok) {
+    throw new Error(`Failed to enrich holdings (${res.status})`);
+  }
+  return res.json();
+}
+
 export async function fetchIncomePlanner(): Promise<IncomePlannerResponse> {
   const res = await fetch(`${API_BASE}/analytics/income-planner`);
   if (!res.ok) {

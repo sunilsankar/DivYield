@@ -5,12 +5,164 @@
 
 use std::sync::Arc;
 
-use chrono::{Duration, NaiveDate, Utc};
+use chrono::{Datelike, Duration, NaiveDate, Utc};
 use rusqlite::params;
+use serde::{Deserialize, Serialize};
 
 use crate::db::DbPool;
-use crate::round::r2;
+use crate::round::{r2, r4};
 use crate::yahoo::YahooClient;
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct DividendGrowthPeriod {
+    pub years_ago: usize,
+    pub period_start: String,
+    pub period_end: String,
+    pub per_share: f64,
+    pub growth_percent: Option<f64>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct DividendGrowthStats {
+    pub growth_1y: Option<f64>,
+    pub growth_5y: Option<f64>,
+    pub history: Vec<DividendGrowthPeriod>,
+}
+
+fn shift_years_back(date: NaiveDate, years: i32) -> NaiveDate {
+    let target_year = date.year() - years;
+    let month = date.month();
+    let max_day = match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 => {
+            let leap =
+                (target_year % 4 == 0 && target_year % 100 != 0) || target_year % 400 == 0;
+            if leap { 29 } else { 28 }
+        }
+        _ => 30,
+    };
+    NaiveDate::from_ymd_opt(target_year, month, date.day().min(max_day)).unwrap_or(date)
+}
+
+fn min_payouts_for_complete_year(dividends: &[(NaiveDate, f64)]) -> usize {
+    let mut dates: Vec<NaiveDate> = dividends
+        .iter()
+        .filter(|(_, amt)| *amt > 0.0)
+        .map(|(d, _)| *d)
+        .collect();
+    dates.sort();
+    dates.dedup();
+    if dates.len() < 2 {
+        return 1;
+    }
+    let last = dates[dates.len() - 1];
+    let avg_diff = if dates.len() >= 4 {
+        (last - dates[dates.len() - 4]).num_days() as f64 / 3.0
+    } else {
+        (last - dates[dates.len() - 2]).num_days() as f64
+    };
+    if avg_diff < 45.0 {
+        9
+    } else if avg_diff < 120.0 {
+        3
+    } else if avg_diff < 240.0 {
+        2
+    } else {
+        1
+    }
+}
+
+pub fn normalize_annual_per_share(annual_per_share: f64, yahoo_price: f64) -> f64 {
+    if yahoo_price > 0.0 && annual_per_share > 0.0 && (annual_per_share / yahoo_price) > 0.5 {
+        annual_per_share / 100.0
+    } else {
+        annual_per_share
+    }
+}
+
+/// Derive 1-year, 5-year annualized (CAGR), and year-by-year per-share dividend growth
+/// from Yahoo's split-adjusted dividend payout history.
+pub fn compute_dividend_growth(
+    dividends: &[(NaiveDate, f64)],
+    today: NaiveDate,
+) -> DividendGrowthStats {
+    if dividends.is_empty() {
+        return DividendGrowthStats::default();
+    }
+
+    // Reject stale payers whose latest payout is older than 460 days (~15 months).
+    if let Some((last_date, _)) = dividends.iter().filter(|(d, a)| *d <= today && *a > 0.0).max_by_key(|(d, _)| *d) {
+        if (today - *last_date).num_days() > 460 {
+            return DividendGrowthStats::default();
+        }
+    } else {
+        return DividendGrowthStats::default();
+    }
+
+    let valid_history: Vec<(NaiveDate, f64)> = dividends
+        .iter()
+        .copied()
+        .filter(|(d, a)| *d <= today && *a > 0.0)
+        .collect();
+    let min_count = min_payouts_for_complete_year(&valid_history);
+
+    // 6 trailing 12-month windows give 5 full YoY intervals and a true 5Y CAGR.
+    let mut bounds = Vec::with_capacity(6);
+    let mut sums = [0.0_f64; 6];
+    let mut counts = [0_usize; 6];
+    for k in 0..6 {
+        let end_d = shift_years_back(today, k as i32);
+        let start_d = shift_years_back(today, (k + 1) as i32);
+        bounds.push((start_d, end_d));
+        for &(d, amt) in &valid_history {
+            if d > start_d && d <= end_d {
+                sums[k] += amt;
+                counts[k] += 1;
+            }
+        }
+    }
+
+    let is_complete = |k: usize| sums[k] > 0.0 && counts[k] >= min_count;
+    if sums[0] <= 0.0 {
+        return DividendGrowthStats::default();
+    }
+
+    let growth_1y = if is_complete(0) && is_complete(1) {
+        Some(r2((sums[0] - sums[1]) / sums[1] * 100.0))
+    } else {
+        None
+    };
+
+    let growth_5y = if is_complete(0) && is_complete(5) {
+        Some(r2(((sums[0] / sums[5]).powf(1.0 / 5.0) - 1.0) * 100.0))
+    } else {
+        None
+    };
+
+    let mut history = Vec::with_capacity(5);
+    for k in 0..5 {
+        let (start_d, end_d) = bounds[k];
+        let g = if is_complete(k) && is_complete(k + 1) {
+            Some(r2((sums[k] - sums[k + 1]) / sums[k + 1] * 100.0))
+        } else {
+            None
+        };
+        history.push(DividendGrowthPeriod {
+            years_ago: k,
+            period_start: start_d.format("%Y-%m-%d").to_string(),
+            period_end: end_d.format("%Y-%m-%d").to_string(),
+            per_share: r4(sums[k]),
+            growth_percent: g,
+        });
+    }
+
+    DividendGrowthStats {
+        growth_1y,
+        growth_5y,
+        history,
+    }
+}
 
 pub struct EnrichmentResult {
     pub enriched_count: usize,
@@ -34,6 +186,10 @@ struct Enriched {
     dividend_yield: f64,
     annual_dividend: f64,
     payout_frequency: Option<String>,
+    has_chart: bool,
+    div_growth_1y: Option<f64>,
+    div_growth_5y: Option<f64>,
+    div_growth_history: Option<String>,
     projected: Vec<(String, f64)>,
 }
 
@@ -241,6 +397,9 @@ pub async fn enrich_portfolio(
                          dividend_yield = CASE WHEN ? > 0 THEN ? ELSE dividend_yield END,
                          annual_dividend = CASE WHEN ? > 0 THEN ? ELSE annual_dividend END,
                          payout_frequency = COALESCE(?, payout_frequency),
+                         div_growth_1y = CASE WHEN ? THEN ? ELSE div_growth_1y END,
+                         div_growth_5y = CASE WHEN ? THEN ? ELSE div_growth_5y END,
+                         div_growth_history = CASE WHEN ? THEN ? ELSE div_growth_history END,
                          updated_at = CURRENT_TIMESTAMP
                      WHERE ticker = ?;",
                 )
@@ -257,6 +416,12 @@ pub async fn enrich_portfolio(
                     result.annual_dividend,
                     result.annual_dividend,
                     result.payout_frequency,
+                    result.has_chart,
+                    result.div_growth_1y,
+                    result.has_chart,
+                    result.div_growth_5y,
+                    result.has_chart,
+                    result.div_growth_history,
                     result.ticker
                 ]);
             }
@@ -329,6 +494,10 @@ async fn enrich_one(
         dividend_yield: 0.0,
         annual_dividend: 0.0,
         payout_frequency: None,
+        has_chart: false,
+        div_growth_1y: None,
+        div_growth_5y: None,
+        div_growth_history: None,
         projected: Vec::new(),
     };
 
@@ -362,25 +531,31 @@ async fn enrich_one(
         // Trailing 12 months of payouts (Yahoo's forward rate is not
         // exposed by the public chart endpoint).
         let cutoff = today - Duration::days(365);
-        let annual_per_share: f64 = chart
+        let raw_annual_per_share: f64 = chart
             .dividends
             .iter()
             .filter(|(date, _)| *date >= cutoff)
             .map(|(_, amount)| *amount)
             .sum();
+        let annual_per_share = normalize_annual_per_share(raw_annual_per_share, yahoo_price);
 
         let div_yield = if yahoo_price > 0.0 && annual_per_share > 0.0 {
-            let mut y = annual_per_share / yahoo_price * 100.0;
-            if y > 50.0 {
-                // Dividends in pence against a price in pounds (or similar).
-                y /= 100.0;
-            }
-            y
+            annual_per_share / yahoo_price * 100.0
         } else {
             0.0
         };
         result.dividend_yield = r2(div_yield);
         result.annual_dividend = r2(to_account(annual_per_share) * holding.quantity);
+
+        let growth = compute_dividend_growth(&chart.dividends, today);
+        result.has_chart = true;
+        result.div_growth_1y = growth.growth_1y;
+        result.div_growth_5y = growth.growth_5y;
+        result.div_growth_history = if growth.history.is_empty() {
+            None
+        } else {
+            serde_json::to_string(&growth.history).ok()
+        };
 
         if !chart.dividends.is_empty() {
             let last_date = chart.dividends[chart.dividends.len() - 1].0;
@@ -448,4 +623,78 @@ async fn enrich_one(
     }
 
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn d(y: i32, m: u32, day: u32) -> NaiveDate {
+        NaiveDate::from_ymd_opt(y, m, day).unwrap()
+    }
+
+    #[test]
+    fn compute_dividend_growth_calculates_1y_5y_and_yearly_rates() {
+        let today = d(2026, 12, 29);
+        // 6 years of annual payouts growing ~10% per year: 1.00, 1.10, 1.21, 1.331, 1.4641, 1.61051
+        let divs = vec![
+            (d(2021, 6, 15), 1.00),
+            (d(2022, 6, 15), 1.10),
+            (d(2023, 6, 15), 1.21),
+            (d(2024, 6, 15), 1.331),
+            (d(2025, 6, 15), 1.4641),
+            (d(2026, 6, 15), 1.61051),
+        ];
+
+        let stats = compute_dividend_growth(&divs, today);
+        assert_eq!(stats.growth_1y, Some(10.0));
+        assert_eq!(stats.growth_5y, Some(10.0));
+        assert_eq!(stats.history.len(), 5);
+        for item in &stats.history {
+            assert_eq!(item.growth_percent, Some(10.0));
+        }
+    }
+
+    #[test]
+    fn compute_dividend_growth_keeps_missing_history_as_none() {
+        let today = d(2026, 12, 29);
+        // Only 2 years of history -> 1Y growth exists, 5Y stays None.
+        let divs = vec![(d(2025, 6, 15), 1.00), (d(2026, 6, 15), 1.12)];
+        let stats = compute_dividend_growth(&divs, today);
+        assert_eq!(stats.growth_1y, Some(12.0));
+        assert_eq!(stats.growth_5y, None);
+
+        // Stale dividends > 460 days -> None across the board.
+        let stale = vec![(d(2024, 6, 15), 1.0), (d(2025, 6, 15), 1.1)];
+        let stale_stats = compute_dividend_growth(&stale, today);
+        assert_eq!(stale_stats.growth_1y, None);
+        assert_eq!(stale_stats.growth_5y, None);
+        assert!(stale_stats.history.is_empty());
+    }
+
+    #[test]
+    fn compute_dividend_growth_ignores_partial_launch_years() {
+        let today = d(2026, 12, 30);
+        // Monthly ETF: 12 payouts in 2026 & 2025, only 1 payout at end of 2024 launch.
+        let mut divs = Vec::new();
+        divs.push((d(2024, 12, 2), 1.0));
+        for m in 1..=12 {
+            divs.push((d(2025, m, 2), 1.0));
+            divs.push((d(2026, m, 2), 1.1));
+        }
+        let stats = compute_dividend_growth(&divs, today);
+        assert_eq!(stats.growth_1y, Some(10.0));
+        // 1–2Y Ago compares full 2025 (12 payouts) against 1-month launch 2024 (1 payout < 9) -> None.
+        assert_eq!(stats.history[1].growth_percent, None);
+    }
+
+    #[test]
+    fn normalize_annual_per_share_divides_pence_mismatch() {
+        // 15871.72 pence vs 243 pence price -> 65.3x (>0.5) => divided by 100
+        let normalized = normalize_annual_per_share(15871.72, 243.0);
+        assert!((normalized - 158.7172).abs() < 1e-6);
+        assert!((normalized / 243.0 * 100.0 - 65.32).abs() < 0.01);
+        // Normal yield stays untouched
+        assert_eq!(normalize_annual_per_share(2.5, 100.0), 2.5);
+    }
 }

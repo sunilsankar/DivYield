@@ -1,3 +1,11 @@
+export interface DividendGrowthPeriod {
+  years_ago: number;
+  period_start: string;
+  period_end: string;
+  per_share: number;
+  growth_percent: number | null;
+}
+
 export interface Holding {
   id?: number;
   ticker: string;
@@ -15,6 +23,9 @@ export interface Holding {
   dividend_yield?: number;
   annual_dividend?: number;
   payout_frequency?: string | null;
+  div_growth_1y?: number | null;
+  div_growth_5y?: number | null;
+  div_growth_history?: string | null;
   provider: string;
   external_id?: string | null;
   updated_at?: string;

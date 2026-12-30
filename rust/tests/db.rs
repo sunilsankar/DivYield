@@ -63,5 +63,18 @@ fn init_is_idempotent() {
         .query_row("SELECT COUNT(*) FROM holdings", [], |row| row.get(0))
         .unwrap();
     assert_eq!(count, 1);
+
+    let cols: Vec<String> = pool
+        .get()
+        .unwrap()
+        .prepare("PRAGMA table_info(holdings)")
+        .unwrap()
+        .query_map([], |row| row.get::<_, String>(1))
+        .unwrap()
+        .map(|row| row.unwrap())
+        .collect();
+    for expected in ["div_growth_1y", "div_growth_5y", "div_growth_history"] {
+        assert!(cols.contains(&expected.to_string()), "missing holdings column {expected}");
+    }
 }
 

@@ -285,9 +285,41 @@ export interface HistoricalAnnualGrowthItem {
   growth_rate_percent?: number | null;
 }
 
+export interface GrowthBucketAsset {
+  ticker: string;
+  name: string;
+  growth_percent: number;
+  annual_dividend: number;
+  market_value: number;
+}
+
+export interface GrowthBucketItem {
+  bucket: string;
+  count: number;
+  percentage: number;
+  color: string;
+  assets: GrowthBucketAsset[];
+}
+
+export interface PortfolioYearlyGrowthItem {
+  years_ago: number;
+  year_label: string;
+  period_start: string;
+  period_end: string;
+  growth_percent?: number | null;
+  asset_count: number;
+}
+
 export interface DividendGrowthResponse {
   years: HistoricalAnnualGrowthItem[];
   cagr_percent?: number | null;
+  dividend_growth_1y_percent?: number | null;
+  dividend_growth_5y_percent?: number | null;
+  growth_1y_assets_count?: number;
+  growth_5y_assets_count?: number;
+  yearly_per_share_growth?: PortfolioYearlyGrowthItem[];
+  assets_breakdown_5y?: GrowthBucketItem[];
+  assets_breakdown_1y?: GrowthBucketItem[];
 }
 
 export interface NetherlandsTaxData {

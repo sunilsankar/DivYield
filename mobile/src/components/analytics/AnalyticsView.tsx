@@ -4,6 +4,7 @@ import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-nati
 import { useTheme } from '../../context/ThemeContext';
 import { DividendEvent, Holding, PortfolioSummary } from '../../types';
 import { formatTicker, StockLogo } from '../common/StockLogo';
+import { DividendGrowthSection } from './DividendGrowthSection';
 
 // ponytail: ticker suffix heuristic; upgrade to backend API region metadata when mobile syncs geographic payload
 const getRegion = (ticker: string) => {
@@ -404,6 +405,12 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
           ))}
         </View>
       )}
+
+      {/* Dividend Growth (1Y, 5Y CAGR, Assets Breakdown Donut, Every Year & History) */}
+      <DividendGrowthSection
+        holdings={holdings}
+        historicalGrowth={historicalGrowth}
+      />
 
       {/* Forward Dividend Compounding Simulator */}
       <View
@@ -821,67 +828,6 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
           </View>
         </View>
       </View>
-
-      {/* Historical Dividend Growth */}
-      {historicalGrowth.items.length > 0 && (
-        <View
-          style={[
-            styles.card,
-            {
-              backgroundColor: theme.cardBg,
-              borderColor: theme.cardBorder,
-              borderWidth: isSketch ? 2 : 1,
-            },
-          ]}
-        >
-          <View style={styles.cardHeaderRow}>
-            <View>
-              <View style={styles.titleWithIcon}>
-                <MaterialCommunityIcons name="history" size={20} color="#059669" />
-                <Text style={[styles.cardTitle, { color: theme.textPrimary }]}>
-                  Historical Dividend Growth
-                </Text>
-              </View>
-              <Text style={styles.cardSubtitle}>
-                Received dividend cash flows by calendar year
-              </Text>
-            </View>
-            {historicalGrowth.cagr !== null && (
-              <View style={styles.cagrBadge}>
-                <Text style={styles.cagrBadgeText}>
-                  CAGR: {historicalGrowth.cagr > 0 ? '+' : ''}{historicalGrowth.cagr.toFixed(1)}%
-                </Text>
-              </View>
-            )}
-          </View>
-
-          <View style={styles.historyGrid}>
-            {historicalGrowth.items.map((item) => (
-              <View
-                key={item.year}
-                style={[styles.historyItem, isSketch && styles.sketchBorder]}
-              >
-                <Text style={styles.historyYear}>{item.year}</Text>
-                <Text style={[styles.historyAmount, { color: theme.textPrimary }]}>
-                  €{item.amount.toFixed(2)}
-                </Text>
-                {item.yoy !== null ? (
-                  <Text
-                    style={[
-                      styles.historyYoy,
-                      { color: item.yoy >= 0 ? '#059669' : '#dc2626' },
-                    ]}
-                  >
-                    {item.yoy >= 0 ? '+' : ''}{item.yoy.toFixed(1)}% YoY
-                  </Text>
-                ) : (
-                  <Text style={styles.historyYoyBase}>Baseline</Text>
-                )}
-              </View>
-            ))}
-          </View>
-        </View>
-      )}
 
       {/* Income Leaders */}
       <View

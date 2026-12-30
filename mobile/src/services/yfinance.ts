@@ -1,5 +1,7 @@
 // Yahoo Finance client for mobile (rate-limited, no API key required)
 
+import { DividendGrowthPeriod } from '../types';
+
 export interface YahooDividendProjection {
   ticker: string;
   companyName: string;
@@ -18,6 +20,10 @@ export interface YahooEnrichmentResult {
   dividendYield?: number;
   annualDividend?: number;
   payoutFrequency?: string;
+  hasChart?: boolean;
+  divGrowth1y?: number | null;
+  divGrowth5y?: number | null;
+  divGrowthHistory?: string | null;
   futureDividends: YahooDividendProjection[];
 }
 
@@ -181,10 +187,20 @@ export function projectFutureDividends(
   }
 
   const paymentsPerYear = frequency === 'Monthly' ? 12 : frequency === 'Quarterly' ? 4 : frequency === 'Semi-Annual' ? 2 : 1;
-  annualDividend = lastAmount * paymentsPerYear;
+  let adjustedLastAmount = lastAmount;
+  let adjustedAnnual = adjustedLastAmount * paymentsPerYear;
+  if (regularMarketPrice && regularMarketPrice > 0 && adjustedAnnual / regularMarketPrice > 0.5) {
+    adjustedAnnual /= 100;
+  }
+  annualDividend = adjustedAnnual;
   if (regularMarketPrice && regularMarketPrice > 0) {
     dividendYield = Number(((annualDividend / regularMarketPrice) * 100).toFixed(2));
   }
+
+  const projectedPerShare =
+    regularMarketPrice && regularMarketPrice > 0 && lastAmount / regularMarketPrice > 0.5
+      ? lastAmount / 100
+      : lastAmount;
 
   // Project next 12 months of dividends using day intervals consistent with backend
   // ponytail: fixed step day projection matching backend intervals
@@ -206,14 +222,111 @@ export function projectFutureDividends(
       ticker: t212Ticker,
       companyName: companyName || t212Ticker,
       paymentDate: dateStr,
-      amountPerShare: lastAmount,
-      projectedTotal: Number((lastAmount * (shares > 0 ? shares : 1)).toFixed(2)),
+      amountPerShare: projectedPerShare,
+      projectedTotal: Number((projectedPerShare * (shares > 0 ? shares : 1)).toFixed(2)),
       frequency,
     });
     nextDate = new Date(nextDate.getTime() + stepMs);
   }
 
   return { futureDividends, frequency, annualDividend, dividendYield };
+}
+
+function shiftYearsBack(date: Date, years: number): Date {
+  const targetYear = date.getUTCFullYear() - years;
+  const month = date.getUTCMonth();
+  const lastDay = new Date(Date.UTC(targetYear, month + 1, 0)).getUTCDate();
+  const day = Math.min(date.getUTCDate(), lastDay);
+  return new Date(Date.UTC(targetYear, month, day, 23, 59, 59, 999));
+}
+
+export function computeDividendGrowthMetrics(
+  divList: { amount: number; date: Date }[],
+  now: Date = new Date()
+): {
+  growth1y: number | null;
+  growth5y: number | null;
+  history: DividendGrowthPeriod[];
+} {
+  const valid = divList.filter(
+    (d) => d.amount > 0 && !Number.isNaN(d.date.getTime()) && d.date.getTime() <= now.getTime()
+  );
+  if (valid.length === 0) {
+    return { growth1y: null, growth5y: null, history: [] };
+  }
+
+  let latestMs = 0;
+  for (const d of valid) {
+    const t = d.date.getTime();
+    if (t > latestMs) latestMs = t;
+  }
+  const daysSinceLast = (now.getTime() - latestMs) / (1000 * 60 * 60 * 24);
+  if (daysSinceLast > 460) {
+    return { growth1y: null, growth5y: null, history: [] };
+  }
+
+  const round2 = (n: number) => Math.round(n * 100) / 100;
+  const round4 = (n: number) => Math.round(n * 10000) / 10000;
+
+  // Infer expected payouts per year so partial launch years stay excluded.
+  const sortedDates = Array.from(new Set(valid.map((d) => d.date.toISOString().slice(0, 10)))).sort();
+  let minCount = 1;
+  if (sortedDates.length >= 2) {
+    const lastMs = Date.parse(sortedDates[sortedDates.length - 1]);
+    const refMs = Date.parse(
+      sortedDates.length >= 4 ? sortedDates[sortedDates.length - 4] : sortedDates[sortedDates.length - 2]
+    );
+    const avgGapDays = (lastMs - refMs) / (1000 * 60 * 60 * 24) / (sortedDates.length >= 4 ? 3 : 1);
+    if (avgGapDays < 45) minCount = 9;
+    else if (avgGapDays < 120) minCount = 3;
+    else if (avgGapDays < 240) minCount = 2;
+  }
+
+  const bounds: Array<{ start: Date; end: Date }> = [];
+  const sums: number[] = [];
+  const counts: number[] = [];
+  for (let k = 0; k < 6; k++) {
+    const end = shiftYearsBack(now, k);
+    const start = shiftYearsBack(now, k + 1);
+    bounds.push({ start, end });
+    let sum = 0;
+    let cnt = 0;
+    for (const d of valid) {
+      const t = d.date.getTime();
+      if (t > start.getTime() && t <= end.getTime()) {
+        sum += d.amount;
+        cnt += 1;
+      }
+    }
+    sums.push(sum);
+    counts.push(cnt);
+  }
+
+  const isComplete = (k: number) => sums[k] > 0 && counts[k] >= minCount;
+  if (sums[0] <= 0) {
+    return { growth1y: null, growth5y: null, history: [] };
+  }
+
+  const growth1y = isComplete(0) && isComplete(1) ? round2(((sums[0] - sums[1]) / sums[1]) * 100) : null;
+  const growth5y =
+    isComplete(0) && isComplete(5) ? round2((Math.pow(sums[0] / sums[5], 1 / 5) - 1) * 100) : null;
+
+  const history: DividendGrowthPeriod[] = [];
+  for (let k = 0; k < 5; k++) {
+    const g =
+      isComplete(k) && isComplete(k + 1)
+        ? round2(((sums[k] - sums[k + 1]) / sums[k + 1]) * 100)
+        : null;
+    history.push({
+      years_ago: k,
+      period_start: bounds[k].start.toISOString().slice(0, 10),
+      period_end: bounds[k].end.toISOString().slice(0, 10),
+      per_share: round4(sums[k]),
+      growth_percent: g,
+    });
+  }
+
+  return { growth1y, growth5y, history };
 }
 
 // Fetch Dividend History and project upcoming dividends for the next 12 months
@@ -229,7 +342,7 @@ export async function enrichInstrument(
   try {
     const hasCachedProfile = Boolean(cachedProfile?.sector && cachedProfile?.industry);
     const chartPromise = fetchWithRetry(
-      `https://query2.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(yahooTicker)}?interval=1mo&range=5y&events=div`,
+      `https://query2.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(yahooTicker)}?interval=1mo&range=10y&events=div`,
       2
     );
     const [secInd, chartData] = await Promise.all([
@@ -251,6 +364,14 @@ export async function enrichInstrument(
     let frequency = 'Quarterly';
     let annualDividend: number | undefined = undefined;
     let dividendYield: number | undefined = undefined;
+    let hasChart = false;
+    let divGrowth1y: number | null = null;
+    let divGrowth5y: number | null = null;
+    let divGrowthHistory: string | null = null;
+
+    if (result) {
+      hasChart = true;
+    }
 
     if (rawDividends && typeof rawDividends === 'object') {
       const divList = Object.values(rawDividends)
@@ -271,6 +392,12 @@ export async function enrichInstrument(
       frequency = proj.frequency;
       annualDividend = proj.annualDividend;
       dividendYield = proj.dividendYield;
+
+      const growthMetrics = computeDividendGrowthMetrics(divList);
+      divGrowth1y = growthMetrics.growth1y;
+      divGrowth5y = growthMetrics.growth5y;
+      divGrowthHistory =
+        growthMetrics.history.length > 0 ? JSON.stringify(growthMetrics.history) : null;
     }
 
     return {
@@ -282,6 +409,10 @@ export async function enrichInstrument(
       dividendYield,
       annualDividend,
       payoutFrequency: frequency,
+      hasChart,
+      divGrowth1y,
+      divGrowth5y,
+      divGrowthHistory,
       futureDividends: divProjections,
     };
   } catch (err) {
