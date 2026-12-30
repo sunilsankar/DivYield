@@ -1,6 +1,6 @@
 # DivYield — Complete Architecture, Calculations & Feature Specification
 
-**Version:** 1.0.0 · **Last Verified Against Code:** 2026-12-29 · **Platforms:** Desktop (Tauri v2 for macOS & Windows), Local Web SPA, and Native Android (React Native / Expo)
+**Version:** 1.0.1 · **Last Verified Against Code:** 2026-12-30 · **Platforms:** Desktop (Tauri v2 for macOS & Windows), Local Web SPA, and Native Android (React Native / Expo)
 
 ---
 
@@ -13,7 +13,7 @@
 1. **SQLite is the Operational Source of Truth**: Every dashboard metric, chart, projection, statement, and tax estimate reads exclusively from local SQLite (`divyield.db`). Neither Web/API routes nor UI components fetch provider data on page loads.
 2. **Strict Read-Only Brokerage Integration**: Trading 212 API access is gated by an explicit GET-only endpoint allowlist and a forbidden-operation keyword scanner. No order placement, modification, cancellation, or fund transfer route exists anywhere in the backend, mobile app, or UI.
 3. **No Cloud Backend or Heavy Middleware**: No Docker, PostgreSQL, Redis, Celery, or external SaaS backend is used.
-4. **Honest Provider Requests**: Yahoo Finance queries use public unauthenticated JSON endpoints (`/v8/finance/chart` and `/v1/finance/search`) with an honest `User-Agent` (`DivYield/1.0.0` on desktop, `DivYield-Mobile/1.0.0` on Android), no cookie/crumb handshakes, and no anti-bot evasion.
+4. **Honest Provider Requests**: Yahoo Finance queries use public unauthenticated JSON endpoints (`/v8/finance/chart` and `/v1/finance/search`) with an honest `User-Agent` (`DivYield/1.0.1` on desktop, `DivYield-Mobile/1.0.1` on Android), no cookie/crumb handshakes, and no anti-bot evasion.
 5. **Missing Data Stays Missing**: If a closed position lacks sell prices or historical holdings lack transaction history, DivYield reports `null`/`partial` rather than inventing values.
 
 ---
@@ -76,7 +76,7 @@ flowchart TB
 |---|---|---|
 | **Binary Entry** | [rust/src/main.rs](file:///Users/sunil/Gitcode/DivYield/rust/src/main.rs) | CLI flags (`--port`, `--server-only`, `--worker-once`) and desktop Tauri launch (`port = 0` ephemeral binding) |
 | **App & Router** | [rust/src/lib.rs](file:///Users/sunil/Gitcode/DivYield/rust/src/lib.rs) | Axum `/api/v1` router, embedded SPA static asset fallback ([rust/src/static_assets.rs](file:///Users/sunil/Gitcode/DivYield/rust/src/static_assets.rs)), CORS (`localhost:5173`, `127.0.0.1:5173`, `localhost:3000`, `127.0.0.1:3000`), Tauri desktop window (`1280×800`, min `900×600`, maximized), macOS `NSSavePanel` download handler with existing-file pre-removal for `WKDownload`, external link interception via `tauri-plugin-opener` |
-| **Configuration** | [rust/src/config.rs](file:///Users/sunil/Gitcode/DivYield/rust/src/config.rs) | `APP_NAME = "DivYield"`, `APP_VERSION = "1.0.0"`, `DIVYIELD_DATA_DIR` override or OS data dir (`../data` in debug builds, `~/Library/Application Support/DivYield` on macOS, `%APPDATA%\DivYield` on Windows, `~/.local/share/DivYield` on Linux, `/data/data/com.divyield.app/files` if compiled for Tauri Android) |
+| **Configuration** | [rust/src/config.rs](file:///Users/sunil/Gitcode/DivYield/rust/src/config.rs) | `APP_NAME = "DivYield"`, `APP_VERSION = "1.0.1"`, `DIVYIELD_DATA_DIR` override or OS data dir (`../data` in debug builds, `~/Library/Application Support/DivYield` on macOS, `%APPDATA%\DivYield` on Windows, `~/.local/share/DivYield` on Linux, `/data/data/com.divyield.app/files` if compiled for Tauri Android) |
 | **SQLite Pool** | [rust/src/db.rs](file:///Users/sunil/Gitcode/DivYield/rust/src/db.rs) | `r2d2` pool (max 4 connections), `WAL` mode, `foreign_keys = ON`, schema migrations, single-row `sync_jobs` lease, key-value `settings` |
 | **Providers** | [rust/src/providers/trading212.rs](file:///Users/sunil/Gitcode/DivYield/rust/src/providers/trading212.rs), [rust/src/yahoo.rs](file:///Users/sunil/Gitcode/DivYield/rust/src/yahoo.rs) | Rate-limited, retry-capable read-only HTTP clients via `reqwest` |
 | **Frontend** | [frontend/src/](file:///Users/sunil/Gitcode/DivYield/frontend/src) | React 19, TypeScript, Tailwind CSS v4, Lucide icons, Recharts, `jsPDF` + `jspdf-autotable` |
@@ -86,7 +86,7 @@ flowchart TB
 - **Runtime**: Expo SDK `~57.0.26`, React `19.2.3`, React Native `0.86.3` (Hermes), TypeScript `~6.0.3`.
 - **Direct On-Device Pipeline**: [mobile/src/services/sync.ts](file:///Users/sunil/Gitcode/DivYield/mobile/src/services/sync.ts) talks directly to Trading 212 ([mobile/src/services/trading212.ts](file:///Users/sunil/Gitcode/DivYield/mobile/src/services/trading212.ts)) and Yahoo Finance ([mobile/src/services/yfinance.ts](file:///Users/sunil/Gitcode/DivYield/mobile/src/services/yfinance.ts)), persisting into local `divyield.db` via `expo-sqlite` (`PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;`).
 - **Concurrency Safety**: SQLite reads in `loadData()` ([mobile/App.tsx](file:///Users/sunil/Gitcode/DivYield/mobile/App.tsx)) and pre-sync metadata checks ([mobile/src/services/sync.ts](file:///Users/sunil/Gitcode/DivYield/mobile/src/services/sync.ts)) execute sequentially against the single native handle to prevent `SQLITE_BUSY` contention, with isolated error handling around derived closed positions.
-- **Version Identity**: [mobile/src/services/updates.ts](file:///Users/sunil/Gitcode/DivYield/mobile/src/services/updates.ts) reads `APP_VERSION` directly from `expo.version` (`"1.0.0"`) in [mobile/app.json](file:///Users/sunil/Gitcode/DivYield/mobile/app.json) (`versionCode: 9`).
+- **Version Identity**: [mobile/src/services/updates.ts](file:///Users/sunil/Gitcode/DivYield/mobile/src/services/updates.ts) reads `APP_VERSION` directly from `expo.version` (`"1.0.1"`) in [mobile/app.json](file:///Users/sunil/Gitcode/DivYield/mobile/app.json) (`versionCode: 10`).
 
 ---
 
@@ -172,7 +172,7 @@ sequenceDiagram
 - **Parallel Trading 212 Fetch**: Runs `getCash`, `getPortfolio`, `getAllOrders(8)`, `getAllTransactions(8)`, `getAllDividends(100)` concurrently behind a `150 ms` start-to-start pacer, respecting `Retry-After` (`1.5s–15s`).
 - **24-Hour Instruments Metadata Cache**: Reuses `t212_instruments_catalog` for `24h` (`t212_instruments_fetched_at`) when every ticker in `getPortfolio()` exists in cache, avoiding re-downloading the multi-MB instruments list on repeat syncs (preserving existing `isin` from SQLite).
 - **Incremental Pagination Early-Stop**: Preloads known `transactions.external_id` and `dividend_events.external_id` (`source = 'TRADING212'`) from SQLite; stops paginating orders, cash transactions, or dividends once a non-empty page consists solely of settled records already in SQLite.
-- **Yahoo Enrichment Optimizations**: `8` concurrent workers (`167 ms` global gap + shared `backoffUntil` on 429), `range=5y&interval=1mo`, and skips `fetchSectorIndustry` whenever SQLite `holdings` already has both `sector` and `industry`.
+- **Yahoo Enrichment Optimizations**: `8` concurrent workers (`167 ms` global gap + shared `backoffUntil` on 429), `range=10y&interval=1mo` (smaller monthly candle payload with full 10-year dividend payout history on both Desktop and Mobile), and skips `fetchSectorIndustry` whenever SQLite `holdings` already has both `sector` and `industry`. On transient chart fetch errors (`has_chart = false`), previously cached `div_growth_*` values are preserved.
 
 ### 4.3 Schedulers
 
@@ -188,7 +188,7 @@ sequenceDiagram
 
 | Table | Purpose | Key Columns & Uniqueness |
 |---|---|---|
-| `holdings` | Open/synced positions normalized to account currency | `id`, `provider`, `external_id`, `ticker`, `name`, `isin`, `currency`, `quantity`, `average_price`, `current_price`, `market_value`, `sector`, `industry`, `dividend_yield`, `annual_dividend`, `payout_frequency`, `fx_rate`, `updated_at`; `UNIQUE(provider, external_id)` |
+| `holdings` | Open/synced positions normalized to account currency | `id`, `provider`, `external_id`, `ticker`, `name`, `isin`, `currency`, `quantity`, `average_price`, `current_price`, `market_value`, `sector`, `industry`, `dividend_yield`, `annual_dividend`, `payout_frequency`, `div_growth_1y`, `div_growth_5y`, `div_growth_history` (JSON), `fx_rate`, `updated_at`; `UNIQUE(provider, external_id)` |
 | `transactions` | Filled orders, deposits, withdrawals, interest, manual & CSV entries | `id`, `date`, `ticker` (nullable), `type`, `quantity`, `price`, `amount`, `fees`, `currency`, `external_id`, `source`, `notes`, `synced_at`; `UNIQUE(external_id)` |
 | `dividend_events` | Received payouts (`TRADING212` / `MANUAL` / `CSV`) & projected payouts (`YFINANCE`) | `id`, `ticker`, `declaration_date`, `ex_dividend_date`, `record_date`, `payment_date`, `amount`, `currency`, `source`, `status` (`RECEIVED`/`EXPECTED`), `external_id`, `updated_at`; `UNIQUE(source, external_id)` |
 | `portfolio_snapshots` | Daily EOD position snapshots captured on syncs for exact reports | `id`, `snap_date` (`YYYY-MM-DD` UTC), `ticker`, `name`, `quantity`, `price`, `market_value`, `sector`, `currency`; `UNIQUE(snap_date, ticker)` |
@@ -201,7 +201,7 @@ sequenceDiagram
 ### 5.2 Mobile Schema Differences ([mobile/src/services/database.ts](file:///Users/sunil/Gitcode/DivYield/mobile/src/services/database.ts))
 
 Mobile uses 5 local tables (`holdings`, `transactions`, `dividend_events`, `settings`, `sync_log`):
-- `holdings` includes `ppl REAL DEFAULT 0` (unrealized broker P&L stored directly on the row for `getPortfolioSummary()`).
+- `holdings` includes `ppl REAL DEFAULT 0` (unrealized broker P&L stored directly on the row for `getPortfolioSummary()`) as well as `div_growth_1y`, `div_growth_5y`, and `div_growth_history` (migrated safely on startup via `PRAGMA table_info(holdings)`).
 - `transactions` names its cash total column `total_amount` (instead of `amount`).
 - `cash_interest`, `instrument_mappings`, `sync_jobs`, and `portfolio_snapshots` are omitted on Android (sync locking uses `settings.sync_lock_until`, and `ReportsView` computes from live holdings/transactions/dividends).
 
@@ -252,14 +252,13 @@ Applied in priority order ([rust/src/services/yahoo_sync.rs](file:///Users/sunil
 6. Default: strip `_...` and uppercase.
 
 #### Yield & Annual Dividend Formulas
-- **Desktop (`yahoo_sync.rs:344-391`)**:
+- **Desktop ([rust/src/services/yahoo_sync.rs](file:///Users/sunil/Gitcode/DivYield/rust/src/services/yahoo_sync.rs))**:
   - Account-currency conversion helper: `to_account(amt) = amt * (holding.current_price / yahoo_price)` when both prices `> 0`, else `amt * holding.fx_rate`.
-  - Trailing 12-month dividends per share: `annual_per_share = SUM(amount)` for events with `date >= today - 365 days`.
-  - `dividend_yield = (annual_per_share / yahoo_price) * 100`. If `dividend_yield > 50.0` (pence-quoted dividends vs pound-quoted price), divide by `100.0`. Round via `r2`.
-  - `annual_dividend = r2(to_account(annual_per_share) * holding.quantity)`.
-- **Mobile (`yfinance.ts:127-214`)**:
+  - Trailing 12-month dividends per share: `raw_annual_per_share = SUM(amount)` for events with `date >= today - 365 days`.
+  - **Pence / Unit Mismatch Normalization (`normalize_annual_per_share`)**: When `yahoo_price > 0 && raw_annual_per_share / yahoo_price > 0.5`, divides `annual_per_share` by `100.0` *before* computing both `dividend_yield = r2((annual_per_share / yahoo_price) * 100)` and `annual_dividend = r2(to_account(annual_per_share) * holding.quantity)` (preventing 100× GBX/GBP distortion in forward income and portfolio growth weights).
+- **Mobile ([mobile/src/services/yfinance.ts](file:///Users/sunil/Gitcode/DivYield/mobile/src/services/yfinance.ts))**:
   - Rejects any ticker whose latest dividend is older than `460 days` (`"None"`, yield `0`, annual `0`, projections `[]`).
-  - `annualDividend (per share) = lastAmount * paymentsPerYear` (`12` Monthly, `4` Quarterly, `2` Semi-Annual, `1` Annual).
+  - `annualDividend (per share) = lastAmount * paymentsPerYear` (`12` Monthly, `4` Quarterly, `2` Semi-Annual, `1` Annual), applying the same `/ 100` pence normalization whenever `annualDividend / regularMarketPrice > 0.5` (and to `projectedPerShare` when `lastAmount / regularMarketPrice > 0.5`).
   - `dividend_yield = round((annualDividend / regularMarketPrice) * 100, 2)`.
   - `annual_dividend (holding total EUR) = round(annualDividend * holding.quantity * holding.fx_rate, 2)`.
 
@@ -342,10 +341,26 @@ Shared by Desktop (`reporting::region_for_ticker`, `analytics.rs`) and Mobile (`
 - **Germany & DAX**: ends with `_DE_EQ`, contains `.DE` or `.XETRA`, or ends with `D`
 - **International / Other**: everything else
 
-#### Historical Dividend Growth & CAGR (`/api/v1/analytics/growth`)
-- Sums `dividend_events WHERE status = 'RECEIVED'` grouped by calendar year (`YYYY`).
-- **YoY Growth %**: `r2((amount[y] - amount[y-1]) / amount[y-1] * 100)` when `amount[y-1] > 0`.
-- **CAGR %**: Given `n = years.len() - 1 ≥ 1`, `first > 0`, `last > 0`: `r2(((last / first)^(1 / n) - 1) * 100)`.
+#### Dividend Growth (12M, 5Y CAGR, Year-on-Year & Assets Breakdown)
+
+Implemented across [rust/src/services/yahoo_sync.rs](file:///Users/sunil/Gitcode/DivYield/rust/src/services/yahoo_sync.rs), [rust/src/routes/analytics.rs](file:///Users/sunil/Gitcode/DivYield/rust/src/routes/analytics.rs) (`/api/v1/analytics/growth`), [mobile/src/services/yfinance.ts](file:///Users/sunil/Gitcode/DivYield/mobile/src/services/yfinance.ts), and [mobile DividendGrowthSection.tsx](file:///Users/sunil/Gitcode/DivYield/mobile/src/components/analytics/DividendGrowthSection.tsx):
+
+- **Per-Asset Trailing 12M Windows & Partial-Year Guard (`compute_dividend_growth` / `computeDividendGrowthMetrics`)**:
+  - Rejects stale payers whose latest payout is older than `460` days.
+  - Partitions split-adjusted Yahoo `events.dividends` into 6 exact calendar-year-back windows `W_0..W_5` where window `k` sums payouts with `shift_years_back(today, k + 1) < date <= shift_years_back(today, k)`.
+  - Infers minimum expected payouts per complete 12-month window (`min_count`: `9` Monthly, `3` Quarterly, `2` Semi-Annual, `1` Annual). Incomplete launch/partial years (`counts[k] < min_count`) stay `null` instead of producing artificial first-year YoY spikes.
+  - `div_growth_1y = r2((W_0 - W_1) / W_1 * 100)` when both `W_0` and `W_1` are complete.
+  - `div_growth_5y = r2(((W_0 / W_5)^(1 / 5) - 1) * 100)` when both `W_0` and `W_5` are complete (5-year annualized CAGR per year).
+  - Stores all 5 trailing YoY intervals (`years_ago = 0..4`, `period_start`, `period_end`, `per_share`, `growth_percent`) as JSON in `holdings.div_growth_history`.
+- **Portfolio-Wide Income-Weighted Aggregation**:
+  - Uses weight `w_i = annual_dividend` if `> 0`, else `market_value` (with unweighted mean fallback if all qualifying weights equal `0`).
+  - Computes `dividend_growth_1y_percent` (Last 12 months YoY), `dividend_growth_5y_percent` (Last 5 years CAGR per year), and `yearly_per_share_growth` across each trailing 12-month interval (`Last 12M`, `1–2Y Ago`, `2–3Y Ago`, `3–4Y Ago`, `4–5Y Ago`, rendered with ending year `YYYY · period (% YoY)`).
+- **Assets Breakdown Donut Buckets (`assets_breakdown_5y` & `assets_breakdown_1y`)**:
+  - Groups qualifying holdings into 5 annual growth tiers (`>11%/year`, `8-11%/year`, `5-8%/year`, `3-5%/year`, `<3%/year`), omitting empty buckets and sorting assets within each bucket by `growth_percent DESC`.
+- **Realized Calendar-Year Cash Flows & CAGR (`years`, `cagr_percent`)**:
+  - Sums `dividend_events WHERE status = 'RECEIVED'` grouped by calendar year (`YYYY`).
+  - **YoY Growth %**: `r2((amount[y] - amount[y-1]) / amount[y-1] * 100)` when `amount[y-1] > 0`.
+  - **CAGR %**: Given `n = years.len() - 1 ≥ 1`, `first > 0`, `last > 0`: `r2(((last / first)^(1 / n) - 1) * 100)`.
 
 ### 6.6 Compounding Forward Dividend Simulator
 
@@ -475,7 +490,7 @@ All routes live under `/api/v1` and read exclusively from SQLite or encrypted lo
 | **Mappings** | `GET/POST /mappings`, `DELETE /mappings/{id}`, `POST /enrich` | Custom Trading 212 -> Yahoo ticker overrides & on-demand Yahoo enrichment |
 | **Analytics** | `GET /analytics/overview`, `/allocation`, `/dividends`, `/value` | Portfolio totals, sector breakdown, yield/YOC, concentration warnings, frequency split |
 | | `GET /analytics/projections` | Compounding simulator (`years`, `dividend_growth_rate`, `dividend_reinvestment`, `annual_contribution`, `expected_price_growth`) |
-| | `GET /analytics/growth`, `/diversification`, `/income-planner` | Historical CAGR/YoY, 4-pillar diversification score/HHI/regions, 12m gap & missing-day planner |
+| | `GET /analytics/growth`, `/diversification`, `/income-planner` | 1Y/5Y dividend growth KPIs, Assets Breakdown buckets, 5Y YoY intervals & realized calendar-year CAGR/YoY; 4-pillar diversification score/HHI/regions; 12m gap & missing-day planner |
 | **Reports** | `GET /reports/periods`, `/reports/{year}`, `/reports/{year}/{month}` | Completed period list, annual/monthly snapshot/replay statements (`404` for future periods, `400` for out-of-range year/month) |
 | **Discovery** | `POST /instruments/discover`, `GET .../status`, `GET /instruments/candidates` | Async Trading 212 + Yahoo candidate validation & persisted list |
 | **Tax** | `GET /tax/rules`, `/tax/netherlands`, `/tax/netherlands/export`, `/tax/summary`, `/tax/report` | Netherlands Box 3 rules (`2024–2030`), computation (`year`, `has_fiscal_partner`, `investments_override`, `cash_override`), CSV export |
@@ -502,7 +517,7 @@ All routes live under `/api/v1` and read exclusively from SQLite or encrypted lo
   3. `Orders & Activity`: Paginated (`limit=50`) filterable ledger (`ALL`, `BUY`, `SELL`, `DIVIDEND`, `CASH`, `INTEREST`).
   4. `Dividends & Payouts`: KPI cards, `DividendBarChart`, `ALL`/`RECEIVED`/`EXPECTED` status, year, and search filters.
   5. `Dividend Calendar`: Auto-jumps to closest upcoming/latest dividend month; `Month` Mon–Sun calendar grid, `List`, and `Year` 12-month matrix views; Day Popup modal + Expanded Stock Detail modal with external Yahoo link when `source === "YFINANCE"`.
-  6. `Yield & Analytics`: Interactive 3–20y Compounding Simulator, Sector Distribution, Income by Holding, Annual Growth & CAGR chart.
+  6. `Yield & Analytics`: Top-placed **Dividend Growth Overview (1Y & 5Y)** (`Dividend Growth, Last 12 months` & `Last 5 years per year` KPI cards with `(i)` tooltips, `Load Yahoo 5Y History Now` enrichment action, interactive Recharts `Assets Breakdown` donut with `5Y / year` vs `Last 12M YoY` toggle & clickable bucket drilldown, **Dividend Growth by Year (Year-on-Year)** cards for each trailing 12-month period, and **Realized Cash Dividends by Calendar Year**), followed by Interactive 3–20y Compounding Simulator, Sector Distribution, and Income by Holding.
   7. `Income Planner`: Distribution Stability card, 12-month matrix, gap-closing existing position recommendations, missing-day `New Dividend Stocks` suggestions (`Trading 212` links + background `Discover new stocks`).
   8. `Diversification`: SVG Score Gauge (`0–100`), HHI/Effective Holdings, 4 pillar scores, expandable Sector & Country tables, Dividend Income Risk table, Recommendations.
   9. `Reports`: Monthly/Yearly statements, `Summary` vs `Detailed` view parity, Sector/Country donuts, Monthly Dividend Stream, MoM/YoY table, All-Years Calendar Matrix, Detailed Holdings/Previous Years/Transactions/Dividends tables, branded PDF & CSV download.
@@ -514,7 +529,7 @@ All routes live under `/api/v1` and read exclusively from SQLite or encrypted lo
 ### 8.2 Native Android App Features (`mobile/`)
 
 Conserves screen space into an 8-tab horizontally scrollable bottom bar (`Overview`, `Holdings`, `Calendar`, `Planner`, `History`, `Diversification`, `Reports`, `Settings`):
-- **Desktop Parity Implemented**: Interactive animated clockwise-sweep `Portfolio Allocation` donut (pure React Native `Animated` native-driver arcs matching `Total Portfolio Value`), `Monthly Dividends` year picker, `Holdings` (`Positions` + `Income` views + `Show Closed Positions` `<Switch>`), Mon–Sun `CalendarView` with Day Modal, 12-month `PlannerView` (with yield/price sort dropdown & Stocks/ETFs sections + 29 starter candidates), merged `HistoryView` (auto-deduping T212 dividend transactions), `AnalyticsView` (Div Score + Compounding Simulator), and `ReportsView` (`Monthly`/`Yearly`, `Summary`/`Detailed`, MoM/YoY, All-Years Matrix, CSV/Statement `Share.share`).
+- **Desktop Parity Implemented**: Interactive animated clockwise-sweep `Portfolio Allocation` donut (pure React Native `Animated` native-driver arcs matching `Total Portfolio Value`), `Monthly Dividends` year picker, `Holdings` (`Positions` + `Income` views + `Show Closed Positions` `<Switch>`), Mon–Sun `CalendarView` with Day Modal, 12-month `PlannerView` (with yield/price sort dropdown & Stocks/ETFs sections + 29 starter candidates), merged `HistoryView` (auto-deduping T212 dividend transactions), `AnalyticsView` (Div Score + top-placed animated **Dividend Growth Overview (1Y & 5Y)**, **Assets Breakdown** donut with `5Y / yr` vs `12M YoY` toggle & asset drilldown, **Dividend Growth by Year (Year-on-Year)**, Historical Dividend Growth, and Compounding Simulator), and `ReportsView` (`Monthly`/`Yearly`, `Summary`/`Detailed`, MoM/YoY, All-Years Matrix, CSV/Statement `Share.share`).
 - **Mobile-Exclusive Features**: Local 9:00 AM payout reminders (`expo-notifications`, up to 30 next events), 24h WorkManager background sync + discovery, 4-digit PIN & Biometric Lock (`LockScreen`), and 4-hour throttled GitHub `.apk` update checker.
 
 ### 8.3 Desktop vs Android Capability Matrix
@@ -522,7 +537,8 @@ Conserves screen space into an 8-tab horizontally scrollable bottom bar (`Overvi
 | Capability | Desktop / Web | Android App |
 |---|---|---|
 | **Trading 212 Read-Only Sync + Live FX** | Yes (`rust/`) | Yes (`mobile/src/services/sync.ts`) |
-| **Yahoo Finance Sectors & Forecast** | Yes (`8` workers, cached profiles) | Yes (`8` workers, cached profiles + 24h catalog cache + incremental pagination) |
+| **Yahoo Finance Sectors & Forecast** | Yes (`8` workers, 10y chart + cached profiles) | Yes (`8` workers, 10y chart + cached profiles + 24h catalog cache + incremental pagination) |
+| **Dividend Growth (12M, 5Y, YoY & Breakdown Donut)** | Yes (1Y/5Y KPIs, Recharts donut + drilldown, 5Y YoY) | Yes (1Y/5Y KPIs, Animated donut + drilldown, 5Y YoY) |
 | **Portfolio Allocation Donut on Overview** | Yes (Recharts hover donut) | Yes (`Animated` native sweep & tap selection) |
 | **Holdings + Closed Positions Toggle** | Yes (Table + Switch) | Yes (`Positions` & `Income` cards + `<Switch>`) |
 | **Income Planner + Missing-Day Discovery** | Yes (with Stability tooltip) | Yes (with Sort & Stocks/ETFs filter + 29 starter candidates) |
