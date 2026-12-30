@@ -103,7 +103,7 @@ export async function fetchWithRetry(url: string, retries = 2): Promise<any> {
       await paceRequest();
       const res = await fetch(url, {
         headers: {
-          'User-Agent': 'DivYield-Mobile/1.0.1',
+          'User-Agent': 'DivYield-Mobile/1.1.0',
           Accept: 'application/json',
         },
       });

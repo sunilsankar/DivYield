@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 pub const APP_NAME: &str = "DivYield";
-pub const APP_VERSION: &str = "1.0.1";
+pub const APP_VERSION: &str = "1.1.0";
 pub const API_V1_PREFIX: &str = "/api/v1";
 
 /// Packaged builds store data in the OS app-data dir; dev builds use the repo's

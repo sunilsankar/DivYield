@@ -2,6 +2,19 @@
 
 All notable changes to DivYield are documented in this file.
 
+## [1.1.0] - 2026-12-30
+
+### Added
+- **Dividend Growth Overview (1Y & 5Y)** at the top of **Yield & Analytics** (Desktop/Web) and **Diversification** (Android):
+  - **Dividend Growth, Last 12 months (YoY)** and **Dividend Growth, Last 5 years (% per year CAGR)** income-weighted KPI cards with explanatory tooltips and an inline **Load Yahoo 5Y History Now** enrichment trigger (`POST /api/v1/enrich`).
+  - Interactive **Assets Breakdown** donut (`>11%/year`, `8-11%/year`, `5-8%/year`, `3-5%/year`, `<3%/year`) with a `5Y / year` vs `Last 12M YoY` toggle and clickable holding drilldown.
+  - **Dividend Growth by Year (Year-on-Year)** breakdown across 5 trailing 12-month intervals (`YYYY · period (% YoY)`), persisted in SQLite (`div_growth_1y`, `div_growth_5y`, `div_growth_history`) from 10-year Yahoo chart history (`range=10y&interval=1mo`).
+- Updated architecture specification (`docs/SPECIFICATION.md`) and 18-page PDF (`docs/SPECIFICATION.pdf`).
+
+### Fixed
+- Normalized pence/100x-quoted distributions (`normalize_annual_per_share` in `rust/` and `/ 100` guard in `mobile/`) before calculating `annual_dividend`, fixing 100x inflation on UK/ETP positions that distorted portfolio annual income and dividend growth weights.
+- Excluded incomplete launch-year windows (`MONTHLY < 9`, `QUARTERLY < 3`, `SEMI_ANNUAL < 2`, `ANNUAL < 1` payouts) from 1Y, 5Y, and YoY calculations so new ETFs do not skew growth rates.
+
 ## [1.0.1] - 2026-12-29
 
 ### Security

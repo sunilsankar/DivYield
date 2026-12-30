@@ -434,7 +434,7 @@ export function App() {
       if (res.update_available) {
         setNotification(`Update available: ${res.latest_version}. Check the banner above to download.`);
       } else {
-        const latest = res.latest_version || (health?.version ? `v${health.version}` : "v1.0.1");
+        const latest = res.latest_version || (health?.version ? `v${health.version}` : "v1.1.0");
         setNotification(`DivYield is up to date (latest tag: ${latest}).`);
       }
     } catch (err: unknown) {
@@ -1057,7 +1057,7 @@ export function App() {
                   <span className="font-bold text-slate-900 text-xs">Application & System Integration</span>
                   <div className="flex items-center gap-2">
                     <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700">
-                      {health?.version ? `v${health.version}` : "v1.0.1"}
+                      {health?.version ? `v${health.version}` : "v1.1.0"}
                     </span>
                     <button
                       onClick={handleCheckUpdate}

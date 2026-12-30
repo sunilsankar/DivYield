@@ -53,7 +53,7 @@ export class Trading212Client {
     const headers: Record<string, string> = {
       Authorization: this.getAuthHeader(),
       Accept: 'application/json',
-      'User-Agent': 'DivYield-Mobile/1.0.1',
+      'User-Agent': 'DivYield-Mobile/1.1.0',
     };
 
     let attempt = 0;
